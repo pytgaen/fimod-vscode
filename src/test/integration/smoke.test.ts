@@ -5,6 +5,8 @@ const EXTENSION_ID = "pytgaen.fimod-vscode";
 
 const EXPECTED_COMMANDS = [
   "fimod.shape",
+  "fimod.shapeNew",
+  "fimod.shapeWizard",
   "fimod.downloadBinary",
   "fimod.registryRefresh",
   "fimod.registryAddSource",

@@ -3,6 +3,7 @@ import { initOutputChannel, getOutputChannel, setExtensionContext } from "./fimo
 import { initStatusBar, refreshVersion } from "./statusBar.js";
 import { ensureBinary, downloadBinary, checkForUpdates } from "./binary.js";
 import { shape, previewProvider, setLocalMoldsTree } from "./shape.js";
+import type { ShapeOptions } from "./shape.js";
 import { initHistory } from "./moldPicker.js";
 import { createRegistryTree } from "./registryTree.js";
 import { createLocalMoldsTree } from "./localMoldsTree.js";
@@ -16,7 +17,15 @@ export function activate(ctx: vscode.ExtensionContext): void {
   // Phase 1 — Shape
   ctx.subscriptions.push(
     vscode.workspace.registerTextDocumentContentProvider("fimod-preview", previewProvider),
-    vscode.commands.registerCommand("fimod.shape", shape),
+    vscode.commands.registerCommand("fimod.shape", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
+      shape(fileUri, { ...options, picker: "new" }),
+    ),
+    vscode.commands.registerCommand("fimod.shapeNew", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
+      shape(fileUri, { ...options, picker: "new" }),
+    ),
+    vscode.commands.registerCommand("fimod.shapeWizard", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
+      shape(fileUri, { ...options, picker: "wizard" }),
+    ),
     vscode.commands.registerCommand("fimod.downloadBinary", async () => {
       try {
         await downloadBinary(ctx);

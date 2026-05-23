@@ -3,11 +3,21 @@
 // Behaviour is controlled by FAKE_FIMOD_MODE env var (default: "ok").
 
 const args = process.argv.slice(2);
+if (args[0] === "--debug") {
+  args.shift();
+}
 const mode = process.env.FAKE_FIMOD_MODE ?? "ok";
 
 function handleShape() {
   if (mode === "error") {
     process.stderr.write("[FAIL] something went wrong\n");
+    process.exit(1);
+  }
+  if (mode === "traceback-error") {
+    process.stderr.write("[FAIL] transform failed\n");
+    process.stderr.write("Traceback (most recent call last):\n");
+    process.stderr.write('  File "upper.py", line 4, in shape\n');
+    process.stderr.write("ValueError: boom\n");
     process.exit(1);
   }
   let input = "";

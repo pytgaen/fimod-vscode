@@ -21,7 +21,7 @@ export class RegistryTreeProvider implements vscode.TreeDataProvider<RegistryNod
     if (node.kind === "source") {
       return sourceTreeItem(node.source);
     }
-    return moldTreeItem(node.mold);
+    return moldTreeItem(node.mold, node.sourceName);
   }
 
   async getChildren(node?: RegistryNode): Promise<RegistryNode[]> {
@@ -39,29 +39,71 @@ export class RegistryTreeProvider implements vscode.TreeDataProvider<RegistryNod
 
 function sourceTreeItem(source: RegistrySource): vscode.TreeItem {
   const item = new vscode.TreeItem(source.name, vscode.TreeItemCollapsibleState.Collapsed);
-  const parts = [`[${source.kind}]`];
+  const parts = [source.kind];
   if (source.priority != null) {
-    parts.push(`P${source.priority}`);
+    parts.push(`priority ${source.priority}`);
   }
-  item.description = parts.join(" ");
-  item.tooltip = source.location;
+  item.description = parts.join(" · ");
+  item.tooltip = sourceTooltip(source);
   item.contextValue = "registrySource";
-  item.iconPath = new vscode.ThemeIcon("database");
+  item.iconPath = sourceIcon(source);
   return item;
 }
 
-function moldTreeItem(mold: RegistryMold): vscode.TreeItem {
-  const item = new vscode.TreeItem(mold.name, vscode.TreeItemCollapsibleState.None);
-  item.description = mold.description;
-  item.tooltip = mold.description;
+function moldTreeItem(mold: RegistryMold, sourceName: string): vscode.TreeItem {
+  const displayName = mold.name.startsWith("@") ? mold.name : `@${mold.name}`;
+  const item = new vscode.TreeItem(displayName, vscode.TreeItemCollapsibleState.None);
+  item.description = mold.description || sourceName;
+  item.tooltip = moldTooltip(mold, sourceName);
   item.contextValue = "registryMold";
-  item.iconPath = new vscode.ThemeIcon("symbol-function");
+  item.iconPath = new vscode.ThemeIcon("symbol-method");
   item.command = {
     command: "fimod.moldShowDetail",
     title: "Show Mold Detail",
     arguments: [{ name: mold.name, registry: mold.registry }],
   };
   return item;
+}
+
+function sourceIcon(source: RegistrySource): vscode.ThemeIcon {
+  const kind = source.kind.toLowerCase();
+  if (kind.includes("git")) return new vscode.ThemeIcon("repo");
+  if (kind.includes("http") || kind.includes("url")) return new vscode.ThemeIcon("globe");
+  if (kind.includes("local") || kind.includes("path")) return new vscode.ThemeIcon("folder-library");
+  return new vscode.ThemeIcon("database");
+}
+
+function sourceTooltip(source: RegistrySource): vscode.MarkdownString {
+  const md = new vscode.MarkdownString(undefined, true);
+  md.appendMarkdown("**");
+  md.appendText(source.name);
+  md.appendMarkdown("**");
+  md.appendMarkdown("\n\n**Kind:** ");
+  md.appendText(source.kind);
+  md.appendMarkdown("\n\n**Priority:** ");
+  md.appendText(String(source.priority));
+  md.appendMarkdown("\n\n**Location:** ");
+  md.appendText(source.location);
+  return md;
+}
+
+function moldTooltip(mold: RegistryMold, sourceName: string): vscode.MarkdownString {
+  const displayName = mold.name.startsWith("@") ? mold.name : `@${mold.name}`;
+  const md = new vscode.MarkdownString(undefined, true);
+  md.appendMarkdown("**");
+  md.appendText(displayName);
+  md.appendMarkdown("**");
+  if (mold.description) {
+    md.appendMarkdown("\n\n");
+    md.appendText(mold.description);
+  }
+  md.appendMarkdown("\n\n**Source:** ");
+  md.appendText(sourceName);
+  if (mold.priority) {
+    md.appendMarkdown("\n\n**Priority:** ");
+    md.appendText(String(mold.priority));
+  }
+  return md;
 }
 
 // --- Factory ---

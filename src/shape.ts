@@ -4,8 +4,14 @@ import * as os from "os";
 import * as path from "path";
 import { runFimod, handleFimodError } from "./fimod.js";
 import { detectFormat, pickOutputFormatOrCustom } from "./format.js";
-import { pickMoldOrExpression } from "./moldPicker.js";
+import {
+  pickMoldOrExpression,
+  pickMoldOrExpressionNew,
+  pickMoldOrExpressionWizard,
+  type PickResult,
+} from "./moldPicker.js";
 import { buildShapeArgs } from "./fimodArgs.js";
+import { fimodShapeDebugEnabled } from "./settings.js";
 import type { LocalMoldsTreeProvider } from "./localMoldsTree.js";
 
 const FILE_MODE_THRESHOLD = 20 * 1024 * 1024; // 20 Mo
@@ -23,7 +29,24 @@ export function setLocalMoldsTree(provider: LocalMoldsTreeProvider): void {
   localMoldsTreeProvider = provider;
 }
 
-export async function shape(fileUri?: vscode.Uri): Promise<void> {
+export interface ShapeOptions {
+  choice?: PickResult["choice"];
+  preview?: boolean;
+  chooseFormats?: boolean;
+  inputFormat?: string;
+  outputFormat?: string;
+  picker?: "default" | "new" | "wizard";
+}
+
+function defaultPreview(): boolean {
+  return vscode.workspace.getConfiguration("fimod.shape").get<boolean>("preview", true);
+}
+
+function defaultChooseFormats(): boolean {
+  return vscode.workspace.getConfiguration("fimod.shape").get<string>("formatDetection", "auto") === "manual";
+}
+
+export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promise<void> {
   if (fileUri) {
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(fileUri));
   }
@@ -44,14 +67,26 @@ export async function shape(fileUri?: vscode.Uri): Promise<void> {
 
   const detected = detectFormat(text, editor.document.languageId);
 
-  const localMolds = localMoldsTreeProvider?.getCachedChildren() ?? [];
-  const pick = await pickMoldOrExpression(localMolds, detected);
+  const localMolds = localMoldsTreeProvider ? await localMoldsTreeProvider.getChildren() : [];
+  const pick = options?.choice
+    ? {
+        choice: options.choice,
+        preview: options.preview ?? defaultPreview(),
+        chooseFormats: options.chooseFormats ?? defaultChooseFormats(),
+        inputFormat: options.inputFormat,
+        outputFormat: options.outputFormat,
+      }
+    : options?.picker === "new"
+      ? await pickMoldOrExpressionNew(localMolds, detected)
+      : options?.picker === "wizard"
+        ? await pickMoldOrExpressionWizard(localMolds, detected)
+        : await pickMoldOrExpression(localMolds, detected);
   if (!pick) {
     return;
   }
 
-  let inputFormat = detected;
-  let outputFormat = detected;
+  let inputFormat = pick.inputFormat ?? detected;
+  let outputFormat = pick.outputFormat ?? detected;
 
   if (pick.chooseFormats) {
     const formatChoice = await pickOutputFormatOrCustom(detected);
@@ -65,6 +100,7 @@ export async function shape(fileUri?: vscode.Uri): Promise<void> {
   }
 
   const args = buildShapeArgs({
+    debug: fimodShapeDebugEnabled(),
     inputFormat,
     outputFormat,
     expression: pick.choice.type === "expression" ? pick.choice.expr : undefined,

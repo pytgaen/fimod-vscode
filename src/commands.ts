@@ -6,7 +6,8 @@ import { invalidateMoldCache, runFimod, getOutputChannel, logStderr, extractErro
 import { RegistryTreeProvider, RegistryNode } from "./registryTree.js";
 import { LocalMoldsTreeProvider, LocalMoldNode } from "./localMoldsTree.js";
 import { showMoldDetailView } from "./moldDetail.js";
-import { openPlayground } from "./playgroundPanel.js";
+import { openPlayground, setPlaygroundLocalMoldsTree } from "./playgroundPanel.js";
+import { resolveMoldDetailRef, type MoldDetailCommandArg } from "./moldDetailRef.js";
 
 const TESTS_DIR_OVERRIDES_KEY = "fimod.mold.testsDirOverrides";
 
@@ -79,6 +80,8 @@ export function registerCommands(
   registryTree: RegistryTreeProvider,
   localMoldsTree: LocalMoldsTreeProvider,
 ): void {
+  setPlaygroundLocalMoldsTree(localMoldsTree);
+
   function refreshAll(): void {
     invalidateRegistryCache();
     invalidateMoldCache();
@@ -177,9 +180,9 @@ export function registerCommands(
         openLabel: "Select input file",
       });
       if (!fileUri || fileUri.length === 0) return;
-      const doc = await vscode.workspace.openTextDocument(fileUri[0]);
-      await vscode.window.showTextDocument(doc);
-      await vscode.commands.executeCommand("fimod.shape");
+      await vscode.commands.executeCommand("fimod.shape", fileUri[0], {
+        choice: { type: "localMold", name: node.relativePath, path: node.uri.fsPath },
+      });
     }),
 
     vscode.commands.registerCommand("fimod.moldTest", async (node?: LocalMoldNode) => {
@@ -215,13 +218,11 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand(
-      "fimod.moldShowDetail",
-      async (ref?: { name: string; registry?: string; localPath?: string }) => {
-        if (!ref) return;
-        await showMoldDetailView(ref);
-      },
-    ),
+    vscode.commands.registerCommand("fimod.moldShowDetail", async (arg?: MoldDetailCommandArg) => {
+      const ref = resolveMoldDetailRef(arg);
+      if (!ref) return;
+      await showMoldDetailView(ref);
+    }),
 
     vscode.commands.registerCommand("fimod.localMoldsSettings", () => {
       void vscode.commands.executeCommand("workbench.action.openSettings", "fimod.mold");

@@ -1,0 +1,89 @@
+# 🗂️ Molds Guide
+
+Molds are Python scripts that transform structured data. Fimod for VS Code exposes them in two sidebar views: Registry Molds and Workspace Molds.
+
+## 🗂️ Registry Molds
+
+Registry Molds come from configured fimod registries. Use this view to browse shared molds and manage registry sources.
+
+Available actions include:
+
+- refresh registry data
+- add or remove registry sources
+- set source priority
+- build a catalog for local sources
+- run setup for the official registry
+- open mold details
+- open a mold directly in the Playground
+
+Registry molds are selected by name, for example:
+
+```text
+@mold-name
+```
+
+## 📁 Workspace Molds
+
+Workspace Molds are discovered from the current VS Code workspace and any configured scan paths. They are useful for project-specific scripts that you edit and test locally.
+
+Available actions include:
+
+- open the mold source file
+- run the mold on a file
+- open mold details
+- run mold tests
+- open the mold in the Playground
+- override the tests directory for that mold
+
+Configure extra scan paths with:
+
+```json
+"fimod.mold.scanPaths": [
+  "molds",
+  "../shared-molds"
+]
+```
+
+## 📖 Mold Detail View
+
+The Mold Detail view gives one page for understanding a mold:
+
+- documentation from a local README or GitHub URL
+- full source code
+- mini playground for a quick input/output check
+
+Open it from either the Registry Molds or Workspace Molds view.
+
+## ✅ Mold Tests
+
+Workspace molds can be tested from the sidebar. The default tests directory pattern is:
+
+```json
+"fimod.mold.testsDirPattern": "${workspaceFolder}/tests-molds/${moldName}"
+```
+
+Supported placeholders:
+
+- `${workspaceFolder}`
+- `${moldDir}`
+- `${moldName}`
+
+Per-mold overrides set from the Workspace Molds context menu take precedence.
+
+## 🧪 Working In The Playground
+
+The fastest mold-authoring loop is:
+
+1. Open a Workspace Mold in the Playground.
+2. Load or paste representative input.
+3. Keep live mode on.
+4. Edit the mold source file.
+5. Watch output and errors update automatically.
+
+Use `Fimod: Shape` only when you are ready to apply the result to a real file.
+
+## 🛠️ Related Guides
+
+- [Usage guide](usage.md)
+- [Playground guide](playground.md)
+- [Troubleshooting](troubleshooting.md)

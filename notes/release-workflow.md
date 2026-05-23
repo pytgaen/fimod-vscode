@@ -7,7 +7,7 @@ Ce document décrit le cycle de release de `fimod-vscode` : conventions, outils,
 1. Le travail se fait sur une branche, proposé via PR, mergé en **squash** sur `main`.
 2. Le titre + body de la PR sont rédigés comme des commits conventionnels ; ils pilotent la génération automatique du CHANGELOG.
 3. Une release est un commit `chore(release): X.Y.Z` **direct sur main** (pas de PR), accompagné d'un tag `vX.Y.Z`.
-4. Une prerelease publique (`rc.N`) valide le pipeline de distribution (`release.yml` → `.vsix`) avant la release finale.
+4. Une prerelease publique (`beta.N` ou `rc.N`) valide le pipeline de distribution (`release.yml` → `.vsix`) avant la release finale.
 
 ---
 
@@ -104,6 +104,11 @@ Lors de la release, ce contenu est injecté en tête de section dans le CHANGELO
    ```bash
    node scripts/changelog.mjs X.Y.Z
    ```
+   Par défaut, le script part du dernier tag stable (`v*` sans suffixe `-...`). Pour une release finale qui doit documenter uniquement le delta depuis une prerelease précise, passer explicitement le tag de base :
+   ```bash
+   node scripts/changelog.mjs 0.2.0 v0.1.0-beta.2
+   ```
+   Ce cas est obligatoire quand on finalise `0.2.0` après `v0.1.0-beta.2` et qu'on ne veut pas recopier les entrées déjà publiées dans les sections beta.
 7. Si `notes/release-vX.Y.Z.md` existe : injecter son contenu comme sous-section `### Highlights` en tête de la section `[X.Y.Z]`, puis supprimer le fichier.
 8. Commit EXACTEMENT ces 3 fichiers (+ éventuelle suppression de `notes/release-vX.Y.Z.md`) :
    ```bash
@@ -121,24 +126,28 @@ Le push du tag déclenche `.github/workflows/release.yml` (build `.vsix`, GitHub
 
 ---
 
-## Prerelease publique (rc.N)
+## Prerelease publique (`beta.N` ou `rc.N`)
 
 Utilisée **avant** une release `X.Y.0` (ou avant un changement de distribution notable) pour valider `release.yml` — que le `.vsix` se construit, que la GitHub Release s'écrit, que `prerelease: true` est bien positionné.
 
+- `beta.N` : ligne encore exploratoire, API et UX en mouvement.
+- `rc.N` : candidat final, plus aucun changement prévu hors bug bloquant.
+
 ### Différences avec une release
 
-|                    | Prerelease (`vX.Y.Z-rc.N`)                          | Release (`vX.Y.Z`)                  |
+|                    | Prerelease (`vX.Y.Z-beta.N` / `vX.Y.Z-rc.N`)        | Release (`vX.Y.Z`)                  |
 | ------------------ | --------------------------------------------------- | ----------------------------------- |
 | **But**            | Valider le pipeline de distribution                 | Publication officielle              |
 | **CHANGELOG.md**   | Non modifié                                         | Section générée par `changelog.mjs` |
-| **Commit**         | `chore(prerelease): X.Y.Z-rc.N`                     | `chore(release): X.Y.Z`             |
+| **Commit**         | `chore(prerelease): X.Y.Z-beta.N` ou `...-rc.N`     | `chore(release): X.Y.Z`             |
 | **Workflow**       | `.github/workflows/release.yml` (même trigger `v*`) | `.github/workflows/release.yml`     |
 | **GitHub Release** | Marquée `prerelease: true` (tag contient `-`)       | Stable                              |
 | **Branche**        | Quelconque (y compris non-main)                     | `main` uniquement                   |
 
 ### Cycle prerelease
 
-1. `scripts/prerelease-github.sh X.Y.Z N` bump `package.json` → `X.Y.Z-rc.N`, commit `chore(prerelease): X.Y.Z-rc.N`, tag `vX.Y.Z-rc.N` (**ne push pas**).
+1. Pour une rc : `scripts/prerelease-github.sh X.Y.Z N` bump `package.json` → `X.Y.Z-rc.N`, commit `chore(prerelease): X.Y.Z-rc.N`, tag `vX.Y.Z-rc.N` (**ne push pas**).
+   Pour une beta : faire le même enchaînement manuellement avec `X.Y.Z-beta.N`, car le helper est volontairement rc-only.
 2. Review du commit/tag.
 3. Push explicite :
    ```bash
@@ -148,11 +157,11 @@ Utilisée **avant** une release `X.Y.0` (ou avant un changement de distribution 
 
 **Important** : les commits `chore(prerelease):` sont **skippés** par `scripts/changelog.mjs` — ils n'apparaîtront jamais dans le `CHANGELOG.md` final.
 
-### Convention numérotation rc
+### Convention numérotation prerelease
 
-- `rc.N` avec séparateur **point**, jamais tiret (`rc.1`, `rc.2`, ...) — conforme [semver §9](https://semver.org/#spec-item-9).
-- Numérotation indépendante par version cible : `0.2.0-rc.1`, `0.2.0-rc.2`, puis `0.2.0`.
-- Une `rc.N` peut vivre sur une branche de feature (pas besoin de merger sur main avant de tagguer).
+- `beta.N` et `rc.N` avec séparateur **point**, jamais tiret (`beta.1`, `rc.1`) — conforme [semver §9](https://semver.org/#spec-item-9).
+- Numérotation indépendante par version cible : `0.2.0-beta.1`, `0.2.0-rc.1`, puis `0.2.0`.
+- Une prerelease peut vivre sur une branche de feature (pas besoin de merger sur main avant de tagguer).
 
 ---
 
@@ -171,7 +180,7 @@ Utilisée **avant** une release `X.Y.0` (ou avant un changement de distribution 
 
 ## Outillage
 
-- **`scripts/changelog.mjs`** — génération CHANGELOG depuis l'historique git. Zero deps, pur Node. Équivalent de `git-cliff` avec `split_commits=true`.
+- **`scripts/changelog.mjs`** — génération CHANGELOG depuis l'historique git. Zero deps, pur Node. Équivalent de `git-cliff` avec `split_commits=true`. Accepte un `base-ref` optionnel pour les releases finales construites depuis une beta précise.
 - **`scripts/prerelease-github.sh`** — bump + commit + tag pour une rc, sans push.
 - **GitHub squash-merge** — activer l'option _"Default to pull request title and description"_ dans les settings du repo (sinon le body disparaît du commit squashé).
 - **CI releases** — `.github/workflows/release.yml` (trigger `v*`). Le flag `prerelease` est positionné automatiquement si le tag contient `-`.
