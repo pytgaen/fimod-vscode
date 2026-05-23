@@ -2,7 +2,14 @@ import * as vscode from "vscode";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { execFile, type ExecFileException } from "node:child_process";
-import { createTTLCache, getBinaryName, safeJsonParse } from "./util.js";
+import {
+  createTTLCache,
+  getBinaryName,
+  isVersionAtLeast,
+  MIN_FIMOD_VERSION,
+  parseFimodVersion,
+  safeJsonParse,
+} from "./util.js";
 
 let extensionContext: vscode.ExtensionContext | undefined;
 
@@ -37,7 +44,7 @@ export function getOutputChannel(): vscode.OutputChannel {
   return outputChannel;
 }
 
-function getBinaryPath(): string {
+export function getFimodBinaryPath(): string {
   const configured = vscode.workspace.getConfiguration("fimod").get<string>("binaryPath");
   if (configured) {
     return configured;
@@ -69,8 +76,67 @@ export function parseStderr(stderr: string): FimodMessage[] {
     });
 }
 
-function execFimod(args: string[], stdin?: string): Promise<FimodResult> {
-  const bin = getBinaryPath();
+interface VersionGuardCache {
+  bin: string;
+  result?: FimodResult;
+}
+
+let versionGuardCache: VersionGuardCache | undefined;
+
+export function invalidateFimodVersionGuard(): void {
+  versionGuardCache = undefined;
+}
+
+function isVersionCommand(args: string[]): boolean {
+  return args.length === 1 && args[0] === "--version";
+}
+
+function versionGuardError(rawVersion: string | null): FimodResult {
+  const found = rawVersion ? `found ${rawVersion}` : "could not read the installed version";
+  const text = `fimod ${MIN_FIMOD_VERSION} or newer is required (${found}). Update fimod to continue.`;
+  return {
+    stdout: "",
+    stderr: `[error] ${text}\n`,
+    exitCode: 126,
+    messages: [{ level: "error", text }],
+  };
+}
+
+async function checkMinimumVersion(bin: string): Promise<FimodResult | undefined> {
+  if (versionGuardCache?.bin === bin) {
+    return versionGuardCache.result;
+  }
+
+  const versionResult = await execFimod(["--version"], undefined, { skipVersionGuard: true });
+  if (versionResult.exitCode !== 0) {
+    versionGuardCache = { bin, result: versionResult };
+    return versionResult;
+  }
+
+  const version = parseFimodVersion(versionResult.stdout);
+  if (!version || !isVersionAtLeast(version, MIN_FIMOD_VERSION)) {
+    const result = versionGuardError(version);
+    versionGuardCache = { bin, result };
+    return result;
+  }
+
+  versionGuardCache = { bin };
+  return undefined;
+}
+
+async function execFimod(
+  args: string[],
+  stdin?: string,
+  options: { skipVersionGuard?: boolean } = {},
+): Promise<FimodResult> {
+  const bin = getFimodBinaryPath();
+  if (!options.skipVersionGuard && !isVersionCommand(args)) {
+    const guardError = await checkMinimumVersion(bin);
+    if (guardError) {
+      return guardError;
+    }
+  }
+
   const ch = getOutputChannel();
   ch.appendLine(`> ${bin} ${args.join(" ")}`);
   if (stdin !== undefined) {
@@ -126,12 +192,48 @@ export function logStderr(result: FimodResult): void {
   }
 }
 
+const DIAGNOSTIC_PREFIX_RE = /^\[(info|warn|error|FAIL)]\s*/i;
+const MAX_ERROR_SUMMARY_LENGTH = 220;
+
+function stripDiagnosticPrefix(line: string): string {
+  return line.replace(DIAGNOSTIC_PREFIX_RE, "").trim();
+}
+
+function truncateSummary(text: string): string {
+  const singleLine = text.replace(/\s+/g, " ").trim();
+  if (singleLine.length <= MAX_ERROR_SUMMARY_LENGTH) {
+    return singleLine;
+  }
+  return `${singleLine.slice(0, MAX_ERROR_SUMMARY_LENGTH - 1)}…`;
+}
+
 export function extractErrorSummary(result: FimodResult): string {
   const tagged = result.messages.filter((m) => m.level === "error" || m.level === "fail").map((m) => m.text);
-  if (tagged.length > 0) return tagged.join(" / ");
+  if (tagged.length > 0) return truncateSummary(tagged.join(" / "));
   const firstLine = result.stderr.split("\n").find((l) => l.trim());
-  if (firstLine) return firstLine.trim();
+  if (firstLine) return truncateSummary(stripDiagnosticPrefix(firstLine));
   return `exit ${result.exitCode}`;
+}
+
+export function extractErrorDetails(result: FimodResult): string {
+  const stderr = result.stderr.trim();
+  if (stderr) {
+    return stderr;
+  }
+
+  const messages = result.messages
+    .map((msg) => {
+      const prefix = msg.level === "print" ? "" : `[${msg.level}] `;
+      return `${prefix}${msg.text}`;
+    })
+    .join("\n")
+    .trim();
+  return messages || `Exit code ${result.exitCode}`;
+}
+
+export function formatFimodErrorMessage(contextMessage: string, result: FimodResult): string {
+  const summary = extractErrorSummary(result);
+  return `${contextMessage}: ${summary} (exit ${result.exitCode}).`;
 }
 
 export function showError(message: string, result?: FimodResult): void {
@@ -146,11 +248,11 @@ export function showError(message: string, result?: FimodResult): void {
 }
 
 export function handleFimodError(result: FimodResult, contextMessage: string): boolean {
-  logStderr(result);
   if (result.exitCode !== 0) {
-    showError(`${contextMessage} (exit ${result.exitCode}).`, result);
+    showError(formatFimodErrorMessage(contextMessage, result), result);
     return true;
   }
+  logStderr(result);
   return false;
 }
 

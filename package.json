@@ -6,6 +6,10 @@
   "publisher": "pytgaen",
   "license": "Apache-2.0",
   "icon": "assets/icon.png",
+  "homepage": "https://github.com/pytgaen/fimod-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/pytgaen/fimod-vscode/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/pytgaen/fimod-vscode"
@@ -47,13 +51,13 @@
       "fimod-sidebar": [
         {
           "id": "fimod.registryExplorer",
-          "name": "Registry Explorer",
-          "contextualTitle": "Fimod Registry"
+          "name": "Registry Molds",
+          "contextualTitle": "Fimod Registry Molds"
         },
         {
           "id": "fimod.localMolds",
-          "name": "Local Molds",
-          "contextualTitle": "Fimod Local Molds"
+          "name": "Workspace Molds",
+          "contextualTitle": "Fimod Workspace Molds"
         }
       ]
     },
@@ -64,13 +68,21 @@
       },
       {
         "view": "fimod.localMolds",
-        "contents": "No local molds found.\nOpen a folder containing mold scripts, or configure [scan paths](command:workbench.action.openSettings?%5B%22fimod.mold.scanPaths%22%5D)."
+        "contents": "No workspace molds found.\nOpen a folder containing mold scripts, or configure [scan paths](command:workbench.action.openSettings?%5B%22fimod.mold.scanPaths%22%5D)."
       }
     ],
     "commands": [
       {
         "command": "fimod.shape",
         "title": "Fimod: Shape"
+      },
+      {
+        "command": "fimod.shapeNew",
+        "title": "Fimod: Shape New"
+      },
+      {
+        "command": "fimod.shapeWizard",
+        "title": "Fimod: Shape Wizard"
       },
       {
         "command": "fimod.downloadBinary",
@@ -110,7 +122,7 @@
       },
       {
         "command": "fimod.localMoldsRefresh",
-        "title": "Fimod: Refresh Local Molds",
+        "title": "Fimod: Refresh Workspace Molds",
         "icon": "$(refresh)"
       },
       {
@@ -144,7 +156,7 @@
       },
       {
         "command": "fimod.localMoldsSettings",
-        "title": "Fimod: Local Molds Settings",
+        "title": "Fimod: Workspace Molds Settings",
         "icon": "$(gear)"
       }
     ],
@@ -167,6 +179,16 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "fimod.shapeNew",
+          "when": "false"
+        },
+        {
+          "command": "fimod.shapeWizard",
+          "when": "false"
+        }
+      ],
       "editor/context": [
         {
           "submenu": "fimod.editorSubmenu",
@@ -250,6 +272,11 @@
           "group": "1_actions"
         },
         {
+          "command": "fimod.moldShowDetail",
+          "when": "view == fimod.registryExplorer && viewItem == registryMold",
+          "group": "1_actions"
+        },
+        {
           "command": "fimod.moldOpen",
           "when": "view == fimod.localMolds && viewItem == localMold",
           "group": "inline"
@@ -258,6 +285,11 @@
           "command": "fimod.moldRun",
           "when": "view == fimod.localMolds && viewItem == localMold",
           "group": "inline"
+        },
+        {
+          "command": "fimod.moldShowDetail",
+          "when": "view == fimod.localMolds && viewItem == localMold",
+          "group": "1_actions"
         },
         {
           "command": "fimod.moldTest",
@@ -283,6 +315,11 @@
           "type": "string",
           "default": "",
           "description": "Override path to the fimod binary. If empty, searches PATH."
+        },
+        "fimod.shape.debug": {
+          "type": "boolean",
+          "default": false,
+          "description": "Pass --debug to fimod shape when running Fimod: Shape."
         },
         "fimod.shape.preview": {
           "type": "boolean",
@@ -316,12 +353,12 @@
             "type": "string"
           },
           "default": [],
-          "description": "Additional directories to scan for local molds."
+          "description": "Additional directories to scan for workspace molds."
         },
         "fimod.mold.testsDirPattern": {
           "type": "string",
           "default": "${workspaceFolder}/tests-molds/${moldName}",
-          "description": "Pattern for the tests directory used by 'fimod mold test'. Placeholders: ${workspaceFolder}, ${moldDir}, ${moldName}. Per-mold overrides (set via the Local Molds context menu) take precedence."
+          "description": "Pattern for the tests directory used by 'fimod mold test'. Placeholders: ${workspaceFolder}, ${moldDir}, ${moldName}. Per-mold overrides (set via the Workspace Molds context menu) take precedence."
         },
         "fimod.binary.autoCheckUpdates": {
           "type": "boolean",
@@ -338,7 +375,7 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "package": "npm run compile -- --production && npx @vscode/vsce package",
+    "package": "npm run compile -- --production && npx @vscode/vsce package --no-dependencies",
     "changelog": "node scripts/changelog.mjs",
     "compile:test": "tsc -p tsconfig.test.json",
     "test:unit": "mocha --ui tdd 'out/test/unit/**/*.test.js'",
@@ -348,25 +385,29 @@
   "devDependencies": {
     "@types/markdown-it": "^14.1.2",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^22.0.0",
+    "@types/node": "^25.9.1",
     "@types/vscode": "^1.85.0",
-    "@typescript-eslint/eslint-plugin": "^8.0.0",
-    "@typescript-eslint/parser": "^8.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.59.4",
+    "@typescript-eslint/parser": "^8.59.4",
     "@vscode/test-cli": "^0.0.12",
     "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.7.1",
-    "esbuild": "^0.25.0",
-    "eslint": "^9.0.0",
-    "mocha": "^11.7.5",
-    "prettier": "^3.8.2",
-    "typescript": "^5.6.0"
+    "@vscode/vsce": "^3.9.1",
+    "esbuild": "^0.28.0",
+    "eslint": "^10.4.0",
+    "mocha": "^11.7.6",
+    "prettier": "^3.8.3",
+    "typescript": "^6.0.3"
   },
   "dependencies": {
     "@types/yauzl": "^2.10.3",
     "@vscode/codicons": "^0.0.45",
     "highlight.js": "^11.11.1",
     "markdown-it": "^14.1.1",
-    "tar": "^7.5.13",
-    "yauzl": "^3.3.0"
+    "tar": "^7.5.15",
+    "yauzl": "^3.3.1"
+  },
+  "overrides": {
+    "diff": "^9.0.0",
+    "serialize-javascript": "^7.0.5"
   }
 }

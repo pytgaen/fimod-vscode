@@ -1,25 +1,80 @@
 import * as vscode from "vscode";
 import { listMolds, MoldItem } from "./fimod.js";
+import { FORMATS } from "./format.js";
 import type { LocalMoldNode } from "./localMoldsTree.js";
 
-function moldsToQuickPickItems(molds: MoldItem[]): vscode.QuickPickItem[] {
-  return molds.map((m) => ({
-    label: `@${m.name}`,
-    description: m.description ?? "",
-  }));
+interface ChoiceQuickPickItem extends vscode.QuickPickItem {
+  choice?: PickResult["choice"];
+  action?: "formats" | "preview";
 }
 
-interface LocalQuickPickItem extends vscode.QuickPickItem {
-  localMoldPath?: string;
+export interface PickMoldOrExpressionOptions {
+  includeInlineScript?: boolean;
+  inlineScriptActive?: boolean;
+  placeholder?: string;
+  showShapeOptions?: boolean;
+  title?: string;
+}
+
+interface ShapeFormatSelection {
+  inputFormat?: string;
+  outputFormat?: string;
+}
+
+function iconForChoice(choice: PickResult["choice"]): string {
+  switch (choice.type) {
+    case "mold":
+      return "$(package)";
+    case "localMold":
+      return "$(file-code)";
+    case "expression":
+      return "$(symbol-method)";
+    case "inlineScript":
+      return "$(code)";
+  }
+}
+
+function choiceLabel(choice: PickResult["choice"]): string {
+  const text =
+    choice.type === "expression" ? choice.expr : choice.type === "inlineScript" ? "Inline script" : choice.name;
+  return `${iconForChoice(choice)} ${text}`;
+}
+
+function choiceDescription(choice: PickResult["choice"], fallback?: string): string {
+  switch (choice.type) {
+    case "mold":
+      return fallback ? `registry mold · ${fallback}` : "registry mold";
+    case "localMold":
+      return "workspace mold";
+    case "expression":
+      return "inline expression (-e)";
+    case "inlineScript":
+      return "edit in Playground";
+  }
+}
+
+function moldsToQuickPickItems(molds: MoldItem[]): ChoiceQuickPickItem[] {
+  return molds.map((m) => {
+    const choice: PickResult["choice"] = { type: "mold", name: `@${m.name}` };
+    return {
+      label: choiceLabel(choice),
+      description: choiceDescription(choice),
+      detail: m.description || undefined,
+      choice,
+    };
+  });
 }
 
 export interface PickResult {
   choice:
     | { type: "mold"; name: string }
     | { type: "localMold"; name: string; path: string }
-    | { type: "expression"; expr: string };
+    | { type: "expression"; expr: string }
+    | { type: "inlineScript" };
   preview: boolean;
   chooseFormats: boolean;
+  inputFormat?: string;
+  outputFormat?: string;
 }
 
 const HISTORY_KEY = "fimod.shapeHistory";
@@ -27,6 +82,7 @@ const HISTORY_KEY = "fimod.shapeHistory";
 interface HistoryEntry {
   label: string;
   type: "mold" | "localMold" | "expression";
+  path?: string;
 }
 
 const history: HistoryEntry[] = [];
@@ -62,7 +118,19 @@ function pushHistory(entry: HistoryEntry): void {
   state?.update(HISTORY_KEY, [...history]);
 }
 
-function historyDescription(type: HistoryEntry["type"]): string {
+function rememberChoice(choice: PickResult["choice"]): void {
+  if (choice.type === "inlineScript") {
+    return;
+  }
+  const historyLabel = choice.type === "expression" ? choice.expr : choice.name;
+  pushHistory({
+    label: historyLabel,
+    type: choice.type,
+    path: choice.type === "localMold" ? choice.path : undefined,
+  });
+}
+
+function historyDescription(type: PickResult["choice"]["type"]): string {
   switch (type) {
     case "mold":
       return "mold";
@@ -70,23 +138,53 @@ function historyDescription(type: HistoryEntry["type"]): string {
       return "workspace mold";
     case "expression":
       return "inline expression (-e)";
+    case "inlineScript":
+      return "edit in Playground";
   }
 }
 
-function historyItems(localMolds?: LocalMoldNode[]): vscode.QuickPickItem[] {
+function findLocalMold(label: string, localMolds?: LocalMoldNode[]): LocalMoldNode | undefined {
+  if (!localMolds) return undefined;
+  const exact = localMolds.find((m) => m.relativePath === label || m.uri.fsPath === label);
+  if (exact) return exact;
+
+  const byName = localMolds.filter(
+    (m) => m.relativePath.endsWith("/" + label) || m.name === label.replace(/\.py$/, ""),
+  );
+  return byName.length === 1 ? byName[0] : undefined;
+}
+
+function historyChoice(h: HistoryEntry, localMolds?: LocalMoldNode[]): PickResult["choice"] | undefined {
+  if (h.type === "mold") {
+    return { type: "mold", name: h.label };
+  }
+  if (h.type === "localMold") {
+    const local = findLocalMold(h.label, localMolds);
+    const path = local?.uri.fsPath ?? h.path;
+    return path ? { type: "localMold", name: local?.relativePath ?? h.label, path } : undefined;
+  }
+
+  const local = findLocalMold(h.label, localMolds);
+  if (local) {
+    return { type: "localMold", name: local.relativePath, path: local.uri.fsPath };
+  }
+  return { type: "expression", expr: h.label };
+}
+
+function historyItems(localMolds?: LocalMoldNode[]): ChoiceQuickPickItem[] {
   if (history.length === 0) {
     return [];
   }
-  const localByPath = new Map(localMolds?.map((m) => [m.relativePath, m.uri.fsPath]) ?? []);
-  const items: vscode.QuickPickItem[] = [];
+  const items: ChoiceQuickPickItem[] = [];
   for (const h of history) {
-    if (h.type === "localMold" && !localByPath.has(h.label)) {
+    const choice = historyChoice(h, localMolds);
+    if (!choice) {
       continue;
     }
-    const item: LocalQuickPickItem = {
-      label: h.label,
-      description: historyDescription(h.type),
-      localMoldPath: h.type === "localMold" ? localByPath.get(h.label) : undefined,
+    const item: ChoiceQuickPickItem = {
+      label: choiceLabel(choice),
+      description: historyDescription(choice.type),
+      choice,
     };
     items.push(item);
   }
@@ -94,8 +192,94 @@ function historyItems(localMolds?: LocalMoldNode[]): vscode.QuickPickItem[] {
     return [];
   }
   return [
-    { label: "recent", kind: vscode.QuickPickItemKind.Separator },
+    { label: "Recent", kind: vscode.QuickPickItemKind.Separator },
     ...items,
+    { label: "", kind: vscode.QuickPickItemKind.Separator },
+  ];
+}
+
+function localMoldItems(localMolds?: LocalMoldNode[]): ChoiceQuickPickItem[] {
+  return localMolds && localMolds.length > 0
+    ? [
+        { label: "Workspace Molds", kind: vscode.QuickPickItemKind.Separator },
+        ...localMolds.map((m) => {
+          const choice: PickResult["choice"] = { type: "localMold", name: m.relativePath, path: m.uri.fsPath };
+          return {
+            label: choiceLabel(choice),
+            description: choiceDescription(choice),
+            detail: m.description || m.uri.fsPath,
+            choice,
+          };
+        }),
+        { label: "", kind: vscode.QuickPickItemKind.Separator },
+      ]
+    : [];
+}
+
+function registryMoldItems(molds: MoldItem[]): ChoiceQuickPickItem[] {
+  const moldItems = moldsToQuickPickItems(molds);
+  return moldItems.length > 0
+    ? [{ label: "Registry Molds", kind: vscode.QuickPickItemKind.Separator }, ...moldItems]
+    : moldItems;
+}
+
+function expressionItem(value: string): ChoiceQuickPickItem {
+  const choice: PickResult["choice"] = { type: "expression", expr: value };
+  return {
+    label: `$(terminal) Use expression: ${value}`,
+    description: choiceDescription(choice),
+    alwaysShow: true,
+    choice,
+  };
+}
+
+export function inlineScriptItems(options: PickMoldOrExpressionOptions): ChoiceQuickPickItem[] {
+  if (!options.includeInlineScript) {
+    return [];
+  }
+  const choice: PickResult["choice"] = { type: "inlineScript" };
+  return [
+    { label: "Transform Source", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: choiceLabel(choice),
+      description: options.inlineScriptActive ? "current" : choiceDescription(choice),
+      detail: "Use the inline script editor in this Playground.",
+      alwaysShow: true,
+      choice,
+    },
+    { label: "", kind: vscode.QuickPickItemKind.Separator },
+  ];
+}
+
+function formatLabel(format: ShapeFormatSelection, detectedFormat?: string): string {
+  if (!format.inputFormat && !format.outputFormat) {
+    const detected = detectedFormat ?? "?";
+    return `auto (${detected} -> ${detected})`;
+  }
+  const input = format.inputFormat ?? "auto";
+  const output = format.outputFormat ?? "auto";
+  return `${input} -> ${output}`;
+}
+
+function optionItems(
+  previewEnabled: boolean,
+  format: ShapeFormatSelection,
+  detectedFormat?: string,
+): ChoiceQuickPickItem[] {
+  return [
+    { label: "Options", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: `$(symbol-file) Formats: ${formatLabel(format, detectedFormat)}`,
+      description: "change input/output formats",
+      action: "formats",
+      alwaysShow: true,
+    },
+    {
+      label: previewEnabled ? "$(eye) Preview: on" : "$(eye-closed) Preview: off",
+      description: "toggle diff preview before applying",
+      action: "preview",
+      alwaysShow: true,
+    },
     { label: "", kind: vscode.QuickPickItemKind.Separator },
   ];
 }
@@ -120,44 +304,42 @@ const FORMATS_OFF: vscode.QuickInputButton = {
 export async function pickMoldOrExpression(
   localMolds?: LocalMoldNode[],
   detectedFormat?: string,
+  options: PickMoldOrExpressionOptions = {},
 ): Promise<PickResult | undefined> {
   const config = vscode.workspace.getConfiguration("fimod.shape");
+  const showShapeOptions = options.showShapeOptions ?? true;
   let previewEnabled = config.get<boolean>("preview", true);
   let chooseFormatsEnabled = config.get<string>("formatDetection", "auto") === "manual";
 
   function getButtons(): vscode.QuickInputButton[] {
+    if (!showShapeOptions) {
+      return [];
+    }
     return [previewEnabled ? PREVIEW_ON : PREVIEW_OFF, chooseFormatsEnabled ? FORMATS_ON : FORMATS_OFF];
   }
 
-  function getTitle(): string {
+  function getTitle(): string | undefined {
+    if (!showShapeOptions) {
+      return options.title;
+    }
     const parts: string[] = [];
-    parts.push(previewEnabled ? "preview: on" : "preview: off");
-    parts.push(chooseFormatsEnabled ? "formats: custom" : `formats: auto (${detectedFormat ?? "?"})`);
+    parts.push(previewEnabled ? "Preview on" : "Preview off");
+    parts.push(chooseFormatsEnabled ? "Formats custom" : `Formats auto (${detectedFormat ?? "?"})`);
     return parts.join("  ·  ");
   }
 
   const molds = await listMolds();
-  const moldItems = moldsToQuickPickItems(molds);
-
-  const localItems: LocalQuickPickItem[] =
-    localMolds && localMolds.length > 0
-      ? [
-          { label: "workspace", kind: vscode.QuickPickItemKind.Separator },
-          ...localMolds.map((m) => ({
-            label: m.relativePath,
-            description: m.description || undefined,
-            localMoldPath: m.uri.fsPath,
-          })),
-          { label: "", kind: vscode.QuickPickItemKind.Separator },
-        ]
-      : [];
+  const inlineItems = inlineScriptItems(options);
+  const localItems = localMoldItems(localMolds);
+  const registryItems = registryMoldItems(molds);
 
   return new Promise((resolve) => {
     let resolved = false;
     const qp = vscode.window.createQuickPick();
-    qp.placeholder = "Type a Python expression or select a @mold";
+    qp.placeholder = options.placeholder ?? "Select a mold, or type a Python expression";
     qp.matchOnDescription = true;
-    const defaultItems = [...historyItems(localMolds), ...localItems, ...moldItems];
+    qp.matchOnDetail = true;
+    const defaultItems = [...inlineItems, ...historyItems(localMolds), ...localItems, ...registryItems];
     qp.items = defaultItems;
     qp.buttons = getButtons();
     qp.title = getTitle();
@@ -177,12 +359,14 @@ export async function pickMoldOrExpression(
       if (!trimmed || trimmed.startsWith("@")) {
         qp.items = defaultItems;
       } else {
-        const exprItem: vscode.QuickPickItem = {
-          label: trimmed,
-          description: "inline expression (-e)",
-          alwaysShow: true,
-        };
-        qp.items = [exprItem, ...localItems, ...moldItems];
+        const exprItem = expressionItem(trimmed);
+        qp.items = [
+          exprItem,
+          { label: "", kind: vscode.QuickPickItemKind.Separator },
+          ...inlineItems,
+          ...localItems,
+          ...registryItems,
+        ];
         qp.activeItems = [exprItem];
       }
     });
@@ -193,20 +377,21 @@ export async function pickMoldOrExpression(
 
       let choice: PickResult["choice"] | undefined;
 
-      const localPath = (selected as LocalQuickPickItem | undefined)?.localMoldPath;
-      if (selected && localPath) {
-        choice = { type: "localMold", name: selected.label, path: localPath };
-      } else if (selected && selected.label.startsWith("@")) {
-        choice = { type: "mold", name: selected.label };
-      } else if (value && !value.startsWith("@")) {
+      choice = (selected as ChoiceQuickPickItem | undefined)?.choice;
+      if (!choice && selected) {
+        const selectedLabel = selected.label.replace(/^\$\([^)]+\)\s*/, "");
+        if (selectedLabel.startsWith("@")) {
+          choice = { type: "mold", name: selectedLabel };
+        }
+      }
+      if (!choice && value && !value.startsWith("@")) {
         choice = { type: "expression", expr: value };
-      } else if (value.startsWith("@")) {
+      } else if (!choice && value.startsWith("@")) {
         choice = { type: "mold", name: value };
       }
 
       if (choice) {
-        const historyLabel = choice.type === "expression" ? choice.expr : choice.name;
-        pushHistory({ label: historyLabel, type: choice.type });
+        rememberChoice(choice);
         resolved = true;
         qp.dispose();
         resolve({ choice, preview: previewEnabled, chooseFormats: chooseFormatsEnabled });
@@ -222,4 +407,225 @@ export async function pickMoldOrExpression(
 
     qp.show();
   });
+}
+
+async function pickChoiceFromItems(options: {
+  title: string;
+  placeholder: string;
+  prefixItems?: ChoiceQuickPickItem[];
+  localMolds?: LocalMoldNode[];
+  molds: MoldItem[];
+}): Promise<ChoiceQuickPickItem | undefined> {
+  const localItems = localMoldItems(options.localMolds);
+  const registryItems = registryMoldItems(options.molds);
+  const defaultItems = [
+    ...(options.prefixItems ?? []),
+    ...historyItems(options.localMolds),
+    ...localItems,
+    ...registryItems,
+  ];
+
+  return await new Promise((resolve) => {
+    let resolved = false;
+    const qp = vscode.window.createQuickPick<ChoiceQuickPickItem>();
+    qp.placeholder = options.placeholder;
+    qp.matchOnDescription = true;
+    qp.matchOnDetail = true;
+    qp.title = options.title;
+    qp.items = defaultItems;
+
+    qp.onDidChangeValue((value) => {
+      const trimmed = value.trim();
+      if (!trimmed || trimmed.startsWith("@")) {
+        qp.items = defaultItems;
+      } else {
+        const exprItem = expressionItem(trimmed);
+        qp.items = [
+          ...(options.prefixItems ?? []),
+          exprItem,
+          { label: "", kind: vscode.QuickPickItemKind.Separator },
+          ...localItems,
+          ...registryItems,
+        ];
+        qp.activeItems = [exprItem];
+      }
+    });
+
+    qp.onDidAccept(() => {
+      const selected = qp.activeItems[0];
+      const value = qp.value.trim();
+      let item = selected;
+
+      if (!item?.choice && !item?.action && value) {
+        item = value.startsWith("@") ? { label: value, choice: { type: "mold", name: value } } : expressionItem(value);
+      }
+
+      if (item?.choice || item?.action) {
+        resolved = true;
+        qp.dispose();
+        resolve(item);
+      }
+    });
+
+    qp.onDidHide(() => {
+      qp.dispose();
+      if (!resolved) {
+        resolve(undefined);
+      }
+    });
+
+    qp.show();
+  });
+}
+
+async function pickShapeFormats(
+  detectedFormat?: string,
+  current: ShapeFormatSelection = {},
+): Promise<ShapeFormatSelection | undefined> {
+  const items: (vscode.QuickPickItem & { format?: ShapeFormatSelection; custom?: boolean })[] = [
+    {
+      label: "$(symbol-file) Auto-detect",
+      description: formatLabel({}, detectedFormat),
+      detail: "Use fimod's normal input/output format inference.",
+      format: {},
+      picked: !current.inputFormat && !current.outputFormat,
+    },
+    { label: "Output Format", kind: vscode.QuickPickItemKind.Separator },
+    ...FORMATS.map((outputFormat) => ({
+      label: outputFormat,
+      description: `${detectedFormat ?? "auto"} -> ${outputFormat}`,
+      format: { outputFormat },
+      picked: !current.inputFormat && current.outputFormat === outputFormat,
+    })),
+    { label: "", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: "$(settings-gear) Custom input/output...",
+      description: "choose both input and output format",
+      custom: true,
+      alwaysShow: true,
+    },
+  ];
+
+  const picked = await vscode.window.showQuickPick(items, {
+    title: "Fimod: Shape Formats",
+    placeHolder: "Choose input/output formats",
+    matchOnDescription: true,
+  });
+  if (!picked) return undefined;
+
+  if (!picked.custom) {
+    return picked.format ?? {};
+  }
+
+  const inputPick = await vscode.window.showQuickPick(
+    FORMATS.map((label) => ({ label })),
+    {
+      title: "Fimod: Shape Formats",
+      placeHolder: "Input format",
+    },
+  );
+  if (!inputPick) return undefined;
+
+  const outputPick = await vscode.window.showQuickPick(
+    FORMATS.map((label) => ({ label })),
+    {
+      title: "Fimod: Shape Formats",
+      placeHolder: "Output format",
+    },
+  );
+  if (!outputPick) return undefined;
+
+  return { inputFormat: inputPick.label, outputFormat: outputPick.label };
+}
+
+export async function pickMoldOrExpressionNew(
+  localMolds?: LocalMoldNode[],
+  detectedFormat?: string,
+): Promise<PickResult | undefined> {
+  const config = vscode.workspace.getConfiguration("fimod.shape");
+  let previewEnabled = config.get<boolean>("preview", true);
+  let format: ShapeFormatSelection = {};
+  const molds = await listMolds();
+
+  while (true) {
+    const item = await pickChoiceFromItems({
+      title: `Fimod: Shape · Formats ${formatLabel(format, detectedFormat)} · Preview ${previewEnabled ? "on" : "off"}`,
+      placeholder: "Change options, select a mold, or type a Python expression",
+      prefixItems: optionItems(previewEnabled, format, detectedFormat),
+      localMolds,
+      molds,
+    });
+    if (!item) return undefined;
+
+    if (item.action === "preview") {
+      previewEnabled = !previewEnabled;
+      continue;
+    }
+    if (item.action === "formats") {
+      const next = await pickShapeFormats(detectedFormat, format);
+      if (next) {
+        format = next;
+      }
+      continue;
+    }
+    if (item.choice) {
+      rememberChoice(item.choice);
+      return {
+        choice: item.choice,
+        preview: previewEnabled,
+        chooseFormats: false,
+        inputFormat: format.inputFormat,
+        outputFormat: format.outputFormat,
+      };
+    }
+  }
+}
+
+export async function pickMoldOrExpressionWizard(
+  localMolds?: LocalMoldNode[],
+  detectedFormat?: string,
+): Promise<PickResult | undefined> {
+  const config = vscode.workspace.getConfiguration("fimod.shape");
+  const format = await pickShapeFormats(detectedFormat, {});
+  if (!format) return undefined;
+
+  const previewDefault = config.get<boolean>("preview", true);
+  const previewPick = await vscode.window.showQuickPick(
+    [
+      {
+        label: "$(eye) Preview: on",
+        description: "show diff before applying",
+        preview: true,
+        picked: previewDefault,
+      },
+      {
+        label: "$(eye-closed) Preview: off",
+        description: "apply directly",
+        preview: false,
+        picked: !previewDefault,
+      },
+    ],
+    {
+      title: "Fimod: Shape Wizard",
+      placeHolder: "Choose preview behavior",
+    },
+  );
+  if (!previewPick) return undefined;
+
+  const item = await pickChoiceFromItems({
+    title: `Fimod: Shape Wizard · Formats ${formatLabel(format, detectedFormat)}`,
+    placeholder: "Select a mold, or type a Python expression",
+    localMolds,
+    molds: await listMolds(),
+  });
+  if (!item?.choice) return undefined;
+
+  rememberChoice(item.choice);
+  return {
+    choice: item.choice,
+    preview: previewPick.preview,
+    chooseFormats: false,
+    inputFormat: format.inputFormat,
+    outputFormat: format.outputFormat,
+  };
 }
