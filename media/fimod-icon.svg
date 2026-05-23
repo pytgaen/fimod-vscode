@@ -1,8 +1,36 @@
-<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- left brace { — thin, shorter than f -->
-  <path d="M7.5 6C6.12 6 5 7.12 5 8.5v3c0 .83-.67 1.5-1.5 1.5v2c.83 0 1.5.67 1.5 1.5v3c0 1.38 1.12 2.5 2.5 2.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/>
-  <!-- right brace } — thin, shorter than f -->
-  <path d="M20.5 6c1.38 0 2.5 1.12 2.5 2.5v3c0 .83.67 1.5 1.5 1.5v2c-.83 0-1.5.67-1.5 1.5v3c0 1.38-1.12 2.5-2.5 2.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/>
-  <!-- f — bold filled, taller than braces -->
-  <path d="M12.8 7c0-2.1 1.2-3.8 3.2-3.8.8 0 1.4.3 1.7.55l-1.1 2c-.12-.1-.32-.2-.55-.2-.65 0-1 .55-1 1.4V9h1.7v2.5h-1.7v8h-2.8v-8H11V9h1.8V7z" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="fimod monochrome vector logo v3">
+  <g color="#000">
+    <!-- Left brace -->
+    <path d="M 66 60
+             C 54 60, 50 70, 50 84
+             L 50 108
+             C 50 119, 44 125, 34 128
+             C 44 131, 50 137, 50 148
+             L 50 172
+             C 50 186, 54 196, 66 196"
+          fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Central f -->
+    <rect x="103" y="83" width="30" height="118" rx="12" ry="12" fill="currentColor"/>
+    <rect x="84" y="107" width="76" height="29" rx="12" ry="12" fill="currentColor"/>
+    <path fill="currentColor" d="M 103 106
+                                  L 103 90
+                                  C 103 74, 114 63, 131 63
+                                  L 150 63
+                                  C 159 63, 165 69, 165 78
+                                  C 165 87, 159 93, 150 93
+                                  L 142 93
+                                  C 134 93, 129 97, 128 106
+                                  Z"/>
+
+    <!-- Right brace -->
+    <path d="M 190 60
+             C 202 60, 206 70, 206 84
+             L 206 108
+             C 206 119, 212 125, 222 128
+             C 212 131, 206 137, 206 148
+             L 206 172
+             C 206 186, 202 196, 190 196"
+          fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

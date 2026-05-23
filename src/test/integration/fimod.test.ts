@@ -1,6 +1,14 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
-import { parseStderr, listMolds, handleFimodError, invalidateMoldCache } from "../../fimod.js";
+import {
+  parseStderr,
+  listMolds,
+  handleFimodError,
+  invalidateMoldCache,
+  extractErrorDetails,
+  extractErrorSummary,
+  formatFimodErrorMessage,
+} from "../../fimod.js";
 import type { FimodResult } from "../../fimod.js";
 
 suiteSetup(async () => {
@@ -92,5 +100,34 @@ suite("handleFimodError", () => {
 
   test("returns true when exitCode is non-zero", () => {
     assert.strictEqual(handleFimodError(errResult, "ctx"), true);
+  });
+});
+
+suite("fimod error formatting", () => {
+  const errResult: FimodResult = {
+    stdout: "",
+    stderr:
+      '[FAIL] transform failed\nTraceback (most recent call last):\n  File "upper.py", line 4\nValueError: boom\n',
+    exitCode: 1,
+    messages: [
+      { level: "fail", text: "transform failed" },
+      { level: "print", text: "Traceback (most recent call last):" },
+      { level: "print", text: '  File "upper.py", line 4' },
+      { level: "print", text: "ValueError: boom" },
+    ],
+  };
+
+  test("summary stays short and strips diagnostic prefix", () => {
+    assert.strictEqual(extractErrorSummary(errResult), "transform failed");
+    assert.strictEqual(
+      formatFimodErrorMessage("Fimod transform failed", errResult),
+      "Fimod transform failed: transform failed (exit 1).",
+    );
+  });
+
+  test("details preserve traceback text", () => {
+    const details = extractErrorDetails(errResult);
+    assert.ok(details.includes("Traceback (most recent call last):"), details);
+    assert.ok(details.includes("ValueError: boom"), details);
   });
 });

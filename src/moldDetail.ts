@@ -27,6 +27,7 @@ interface RunMessage {
   inputFormat?: string;
   outputFormat?: string;
   moldArgs?: string;
+  debug?: boolean;
 }
 
 type WebviewMessage = RunMessage;
@@ -90,13 +91,15 @@ export async function showMoldDetailView(moldRef: {
 
   currentPanel.title = `Mold: ${detail.name}`;
   const hljsUri = currentPanel.webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, "hljs.js")));
-  currentPanel.webview.html = buildHtml(detail, sourceCode, readme, currentPanel.webview, hljsUri);
+  const codiconCssUri = currentPanel.webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, "codicon.css")));
+  currentPanel.webview.html = buildHtml(detail, sourceCode, readme, currentPanel.webview, hljsUri, codiconCssUri);
 
   // Handle playground messages — dispose previous listener to avoid duplicates on panel reuse
   messageListener?.dispose();
   messageListener = currentPanel.webview.onDidReceiveMessage(async (msg: WebviewMessage) => {
     if (msg.type === "run") {
       const result = await runPlayground({
+        debug: msg.debug,
         mold: moldArg,
         input: msg.input,
         inputFormat: msg.inputFormat,
@@ -119,8 +122,11 @@ function buildHtml(
   readme?: string,
   webview?: vscode.Webview,
   hljsUri?: vscode.Uri,
+  codiconCssUri?: vscode.Uri,
 ): string {
   const nonce = getNonce();
+  const cspSource = webview?.cspSource ?? "";
+  const codiconLink = codiconCssUri ? `<link rel="stylesheet" href="${codiconCssUri}">` : "";
   const escapedName = escapeHtml(detail.name);
   const registryBadge = detail.registry ? ` <span class="badge">${escapeHtml(detail.registry)}</span>` : "";
 
@@ -157,7 +163,7 @@ function buildHtml(
   let sourcePanel = "";
   if (sourceCode) {
     const highlighted = hljs.highlight(sourceCode, { language: "python" }).value;
-    sourceTab = `<button class="tab" data-tab="source">🐍 Source</button>`;
+    sourceTab = `<button class="tab" data-tab="source"><i class="codicon codicon-file-code"></i><span>Source</span></button>`;
     sourcePanel = `<div class="tab-panel" id="tab-source"><pre class="source-code"><code>${highlighted}</code></pre></div>`;
   }
 
@@ -175,9 +181,10 @@ function buildHtml(
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview?.cspSource || ""};">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' ${cspSource}; font-src ${cspSource}; script-src 'nonce-${nonce}' ${cspSource};">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="${hljsUri}" nonce="${nonce}"></script>
+  ${codiconLink}
   <style>${hljsCss}</style>
   <style>
     html, body { height: 100%; margin: 0; }
@@ -190,6 +197,8 @@ function buildHtml(
       display: flex;
       flex-direction: column;
     }
+    body.vscode-dark, body.vscode-high-contrast { color-scheme: dark; }
+    body.vscode-light { color-scheme: light; }
     .doc-pane {
       flex: 1;
       overflow-y: auto;
@@ -251,6 +260,7 @@ function buildHtml(
       transition: transform 0.15s;
       font-size: 0.75em;
     }
+    .playground-header .codicon:not(.chevron) { font-size: 14px; }
     .playground.expanded .playground-header .chevron { transform: rotate(90deg); }
     .playground-body {
       display: none;
@@ -280,13 +290,28 @@ function buildHtml(
     }
     .playground-toolbar label { font-size: 0.85em; color: var(--vscode-descriptionForeground); }
     .playground-toolbar select {
-      background: var(--vscode-input-background);
-      color: var(--vscode-input-foreground);
-      border: 1px solid var(--vscode-input-border);
-      padding: 2px 6px;
+      min-width: 118px;
+      height: 28px;
+      background: var(--vscode-dropdown-background);
+      color: var(--vscode-dropdown-foreground);
+      border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border));
+      padding: 2px 24px 2px 8px;
       font-size: 0.85em;
+      border-radius: 3px;
     }
-    .playground-row { display: flex; gap: 12px; }
+    .playground-toolbar select:focus {
+      outline: 1px solid var(--vscode-focusBorder);
+      outline-offset: -1px;
+    }
+    .playground-toolbar select option {
+      background: var(--vscode-dropdown-background);
+      color: var(--vscode-dropdown-foreground);
+    }
+    .playground-toolbar select option:checked {
+      background: var(--vscode-list-activeSelectionBackground);
+      color: var(--vscode-list-activeSelectionForeground);
+    }
+    .playground-row { display: flex; gap: 12px; min-height: 0; }
     .playground-col { flex: 1; display: flex; flex-direction: column; }
     .playground-col label { font-size: 0.85em; margin-bottom: 4px; font-weight: 600; }
     .code-editor {
@@ -350,13 +375,16 @@ function buildHtml(
       color: var(--vscode-descriptionForeground);
       font-style: italic;
     }
-    pre#output.running::before { content: '⏳ Running…'; }
     button#run {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       margin-top: 8px;
-      padding: 6px 16px;
+      padding: 5px 14px;
       background: var(--vscode-button-background);
       color: var(--vscode-button-foreground);
-      border: none;
+      border: 1px solid transparent;
+      border-radius: 3px;
       cursor: pointer;
       font-size: 0.9em;
     }
@@ -375,15 +403,25 @@ function buildHtml(
     .col-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
     .col-header label { font-size: 0.85em; font-weight: 600; }
     .icon-btn {
-      background: none;
-      border: 1px solid var(--vscode-widget-border);
-      color: var(--vscode-descriptionForeground);
-      padding: 2px 8px;
-      font-size: 0.75em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 24px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--vscode-foreground);
+      padding: 0;
+      font-size: 1em;
       cursor: pointer;
       border-radius: 3px;
     }
-    .icon-btn:hover { color: var(--vscode-editor-foreground); background: var(--vscode-toolbar-hoverBackground); }
+    .icon-btn:hover {
+      color: var(--vscode-editor-foreground);
+      background: var(--vscode-toolbar-hoverBackground);
+      border-color: var(--vscode-widget-border);
+    }
+    .icon-btn .codicon, button#run .codicon, .tab .codicon { font-size: 14px; }
     .tabs {
       display: flex;
       gap: 0;
@@ -391,13 +429,16 @@ function buildHtml(
       margin-top: 16px;
     }
     .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       padding: 8px 16px;
       background: none;
       border: none;
       border-bottom: 2px solid transparent;
       color: var(--vscode-descriptionForeground);
       cursor: pointer;
-      font-size: 1em;
+      font-size: 0.9em;
     }
     .tab:hover { color: var(--vscode-editor-foreground); }
     .tab.active {
@@ -406,6 +447,13 @@ function buildHtml(
     }
     .tab-panel { display: none; padding-top: 12px; }
     .tab-panel.active { display: block; }
+    .playground-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+    @media (max-width: 720px) {
+      .playground-row { flex-direction: column; }
+    }
   </style>
 </head>
 <body>
@@ -415,7 +463,7 @@ function buildHtml(
     ${argsHtml}
 
     <div class="tabs">
-      <button class="tab active" data-tab="doc">📖 Doc</button>
+      <button class="tab active" data-tab="doc"><i class="codicon codicon-book"></i><span>Doc</span></button>
       ${sourceTab}
     </div>
     <div class="tab-panel active" id="tab-doc">${docHtml}</div>
@@ -425,7 +473,9 @@ function buildHtml(
   <div class="resize-handle" id="resizeHandle"></div>
   <div class="playground" id="playground">
     <div class="playground-header" id="playgroundToggle">
-      <span class="chevron">&#9654;</span> 🧪 Try it
+      <span class="chevron codicon codicon-chevron-right"></span>
+      <i class="codicon codicon-beaker"></i>
+      <span>Try it</span>
     </div>
     <div class="playground-body">
     <div class="playground-toolbar">
@@ -439,6 +489,7 @@ function buildHtml(
         <option value=""${outputAutoSelected}>auto</option>
         ${outputFormatOptions}
       </select>
+      <label><input type="checkbox" id="debug"> Debug</label>
     </div>
     <div class="playground-toolbar">
       <label>Args</label>
@@ -446,18 +497,20 @@ function buildHtml(
     </div>
     <div class="playground-row">
       <div class="playground-col">
-        <div class="col-header"><label>Input</label><button class="icon-btn" id="pasteBtn" title="Paste from clipboard">Paste</button></div>
+        <div class="col-header"><label>Input</label><button class="icon-btn" id="pasteBtn" title="Paste from clipboard"><i class="codicon codicon-clippy"></i></button></div>
         <div class="code-editor">
           <pre class="code-highlight" aria-hidden="true"><code id="inputHighlight"></code></pre>
           <textarea id="input" rows="8" placeholder="Paste your data here..." spellcheck="false"></textarea>
         </div>
       </div>
       <div class="playground-col">
-        <div class="col-header"><label>Output</label><button class="icon-btn" id="copyBtn" title="Copy to clipboard">Copy</button></div>
+        <div class="col-header"><label>Output</label><button class="icon-btn" id="copyBtn" title="Copy to clipboard"><i class="codicon codicon-copy"></i></button></div>
         <pre id="output"></pre>
       </div>
     </div>
-    <button id="run">Run</button>
+    <div class="playground-actions">
+      <button id="run"><i class="codicon codicon-play"></i><span>Run</span></button>
+    </div>
     </div>
   </div>
 
@@ -508,9 +561,24 @@ function buildHtml(
     const outputEl = document.getElementById('output');
     const inputFmt = document.getElementById('inputFormat');
     const outputFmt = document.getElementById('outputFormat');
+    const debugEl = document.getElementById('debug');
     const moldArgsEl = document.getElementById('moldArgs');
     const pasteBtn = document.getElementById('pasteBtn');
     const copyBtn = document.getElementById('copyBtn');
+
+    function setIconButton(button, icon, title) {
+      button.innerHTML = '<i class="codicon codicon-' + icon + '"></i>';
+      button.title = title;
+    }
+    function flashIconButton(button, icon, title, resetIcon, resetTitle) {
+      setIconButton(button, icon, title);
+      setTimeout(() => setIconButton(button, resetIcon, resetTitle), 1500);
+    }
+    function setRunButton(running) {
+      runBtn.innerHTML = running
+        ? '<i class="codicon codicon-loading codicon-modifier-spin"></i><span>Running...</span>'
+        : '<i class="codicon codicon-play"></i><span>Run</span>';
+    }
 
     const inputHlEl = document.getElementById('inputHighlight');
     const FORMAT_LANG = { json: 'json', yaml: 'yaml', toml: 'toml' };
@@ -545,26 +613,23 @@ function buildHtml(
         inputEl.value = text;
         updateInputHighlight();
       } catch {
-        pasteBtn.textContent = 'Unavailable';
-        setTimeout(() => { pasteBtn.textContent = 'Paste'; }, 1500);
+        flashIconButton(pasteBtn, 'error', 'Clipboard unavailable', 'clippy', 'Paste from clipboard');
       }
     });
 
     copyBtn.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(outputEl.textContent || '');
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+        flashIconButton(copyBtn, 'check', 'Copied', 'copy', 'Copy to clipboard');
       } catch {
-        copyBtn.textContent = 'Unavailable';
-        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+        flashIconButton(copyBtn, 'error', 'Clipboard unavailable', 'copy', 'Copy to clipboard');
       }
     });
 
     function runMold() {
       runBtn.disabled = true;
-      runBtn.textContent = 'Running…';
-      outputEl.textContent = '';
+      setRunButton(true);
+      outputEl.textContent = 'Running...';
       outputEl.className = 'running';
       vscode.postMessage({
         type: 'run',
@@ -572,6 +637,7 @@ function buildHtml(
         inputFormat: inputFmt.value || undefined,
         outputFormat: outputFmt.value || undefined,
         moldArgs: moldArgsEl.value || undefined,
+        debug: debugEl.checked,
       });
     }
 
@@ -587,7 +653,7 @@ function buildHtml(
 
     window.addEventListener('message', (event) => {
       runBtn.disabled = false;
-      runBtn.textContent = 'Run';
+      setRunButton(false);
       const msg = event.data;
       if (msg.type === 'result') {
         outputEl.innerHTML = highlightText(msg.output, msg.format || outputFmt.value);

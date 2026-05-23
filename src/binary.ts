@@ -7,8 +7,16 @@ import * as https from "node:https";
 import * as crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { getOutputChannel, getVersion } from "./fimod.js";
-import { getBinaryName, httpGet } from "./util.js";
+import { getOutputChannel, getVersion, invalidateFimodVersionGuard } from "./fimod.js";
+import {
+  getBinaryName,
+  httpGet,
+  isNewerVersion,
+  isVersionAtLeast,
+  MIN_FIMOD_VERSION,
+  parseFimodVersion,
+  stripV,
+} from "./util.js";
 import { refreshVersion } from "./statusBar.js";
 
 const REPO = "pytgaen/fimod";
@@ -243,6 +251,7 @@ export async function downloadBinary(ctx: vscode.ExtensionContext, version?: str
           await fsp.chmod(finalPath, 0o755);
         }
 
+        invalidateFimodVersionGuard();
         out.appendLine(`[binary] installed to ${finalPath}`);
         void promptRegistrySetup();
         return finalPath;
@@ -279,19 +288,6 @@ const TWENTY_FOUR_H = 24 * 60 * 60 * 1000;
 const LAST_CHECK_KEY = "fimod.binary.lastCheckMs";
 const SKIPPED_KEY = "fimod.binary.skippedVersion";
 
-export function stripV(v: string): string {
-  return v.replace(/^v/, "");
-}
-
-export function isNewerVersion(candidate: string, current: string): boolean {
-  const parts = (v: string) => v.split(".").map(Number);
-  const [ca, cb, cc] = parts(candidate);
-  const [la, lb, lc] = parts(current);
-  if (ca !== la) return ca > la;
-  if (cb !== lb) return cb > lb;
-  return cc > lc;
-}
-
 export async function checkForUpdates(ctx: vscode.ExtensionContext): Promise<void> {
   if (!vscode.workspace.getConfiguration("fimod").get<boolean>("binary.autoCheckUpdates", true)) return;
 
@@ -309,11 +305,11 @@ export async function checkForUpdates(ctx: vscode.ExtensionContext): Promise<voi
     const localRaw = await getVersion();
     if (!localRaw) return;
 
-    const match = /^fimod\s+(\S+)/.exec(localRaw);
-    if (!match) return;
+    const parsed = parseFimodVersion(localRaw);
+    if (!parsed) return;
 
     const latest = stripV(latestRaw);
-    const local = stripV(match[1]);
+    const local = stripV(parsed);
 
     if (!isNewerVersion(latest, local)) return;
 
@@ -353,14 +349,17 @@ export async function checkForUpdates(ctx: vscode.ExtensionContext): Promise<voi
  */
 export async function ensureBinary(ctx: vscode.ExtensionContext): Promise<boolean> {
   const configured = vscode.workspace.getConfiguration("fimod").get<string>("binaryPath");
+  let source: "configured" | "managed" | "path" | undefined;
   if (configured) {
-    return true;
+    source = "configured";
+  } else if (managedBinaryExists(ctx)) {
+    source = "managed";
+  } else if (await isOnPath()) {
+    source = "path";
   }
-  if (managedBinaryExists(ctx)) {
-    return true;
-  }
-  if (await isOnPath()) {
-    return true;
+
+  if (source) {
+    return await ensureMinimumVersion(ctx, source);
   }
 
   const target = detectTarget();
@@ -383,9 +382,62 @@ export async function ensureBinary(ctx: vscode.ExtensionContext): Promise<boolea
 
   try {
     await downloadBinary(ctx);
+    await refreshVersion();
     return true;
   } catch (e) {
     void vscode.window.showErrorMessage(`Fimod download failed: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
 }
+
+async function ensureMinimumVersion(
+  ctx: vscode.ExtensionContext,
+  source: "configured" | "managed" | "path",
+): Promise<boolean> {
+  const raw = await getVersion();
+  const version = raw ? parseFimodVersion(raw) : null;
+  if (version && isVersionAtLeast(version, MIN_FIMOD_VERSION)) {
+    return true;
+  }
+
+  const found = version ? `you have ${version}` : "the installed version could not be read";
+  if (source === "configured") {
+    const choice = await vscode.window.showErrorMessage(
+      `Fimod ${MIN_FIMOD_VERSION} or newer is required (${found}). Update the binary configured in "fimod.binaryPath".`,
+      "Configure path",
+    );
+    if (choice === "Configure path") {
+      await vscode.commands.executeCommand("workbench.action.openSettings", "fimod.binaryPath");
+    }
+    return false;
+  }
+
+  const target = detectTarget();
+  const items: vscode.MessageItem[] = target
+    ? [{ title: "Update" }, { title: "Configure path" }, { title: "Cancel", isCloseAffordance: true }]
+    : [{ title: "Configure path" }, { title: "Cancel", isCloseAffordance: true }];
+  const choice = await vscode.window.showWarningMessage(
+    `Fimod ${MIN_FIMOD_VERSION} or newer is required (${found}). Update fimod now?`,
+    { modal: true },
+    ...items,
+  );
+
+  if (!choice || choice.title === "Cancel") {
+    return false;
+  }
+  if (choice.title === "Configure path") {
+    await vscode.commands.executeCommand("workbench.action.openSettings", "fimod.binaryPath");
+    return false;
+  }
+
+  try {
+    await downloadBinary(ctx);
+    await refreshVersion();
+    return true;
+  } catch (e) {
+    void vscode.window.showErrorMessage(`Fimod update failed: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
+export { isNewerVersion, stripV } from "./util.js";

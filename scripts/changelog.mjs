@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Generate/prepend CHANGELOG.md from conventional commits since last release tag.
+// Generate/prepend CHANGELOG.md from conventional commits since last stable release tag.
 // Emulates git-cliff's split_commits=true: bullets in squash commit bodies are
 // treated as independent conventional commits.
 //
-// Usage: node scripts/changelog.mjs X.Y.Z[-rc.N]
+// Usage: node scripts/changelog.mjs X.Y.Z[-prerelease] [base-ref]
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 
 const version = process.argv[2];
-if (!version || !/^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(version)) {
-  console.error("Usage: node scripts/changelog.mjs X.Y.Z[-rc.N]");
+const explicitBaseRef = process.argv[3] ?? "";
+if (!version || !/^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(version) || process.argv.length > 4) {
+  console.error("Usage: node scripts/changelog.mjs X.Y.Z[-prerelease] [base-ref]");
   process.exit(1);
 }
 
@@ -26,17 +27,29 @@ const RELEASE_RE = /^chore\((?:release|prerelease)\):/;
 const BULLET_RE = /^[-*]\s+((?:feat|fix|perf|docs|refactor|chore|ci|test|style|build)(?:\([\w\-./]+\))?!?:\s+.+)$/;
 const HEADER_RE = /^(\w+)(?:\(([\w\-./]+)\))?(!)?:\s*(.+)$/;
 
-let lastTag = "";
-try {
-  lastTag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-rc.*"], {
-    stdio: ["ignore", "pipe", "ignore"],
-    encoding: "utf8",
-  }).trim();
-} catch {
-  lastTag = "";
+let baseRef = explicitBaseRef;
+if (baseRef) {
+  try {
+    execFileSync("git", ["rev-parse", "--verify", `${baseRef}^{commit}`], {
+      stdio: ["ignore", "ignore", "pipe"],
+      encoding: "utf8",
+    });
+  } catch {
+    console.error(`Base ref not found or not a commit: ${baseRef}`);
+    process.exit(1);
+  }
+} else {
+  try {
+    baseRef = execFileSync("git", ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    baseRef = "";
+  }
 }
 
-const range = lastTag ? `${lastTag}..HEAD` : "HEAD";
+const range = baseRef ? `${baseRef}..HEAD` : "HEAD";
 
 const CSEP = "@@FIMOD-C@@";
 const FSEP = "@@FIMOD-F@@";
@@ -84,7 +97,7 @@ for (const c of commits) {
 }
 
 if (entries.length === 0) {
-  console.error(`No release-worthy commits since ${lastTag || "initial commit"}.`);
+  console.error(`No release-worthy commits since ${baseRef || "initial commit"}.`);
   process.exit(1);
 }
 

@@ -1,0 +1,32 @@
+# test-quotes.yaml
+escapes:
+  newline: "a\nb" # newline réel → ne peut PAS devenir 'a\nb'
+  tab: "a\tb" # tab réel
+  cr: "a\rb" # carriage return
+  null_char: "a\0b" # null
+  bell: "a\ab" # bell
+  hex: "\x41\x42" # "AB"
+  unicode_short: "caf\u00e9" # "café"
+  unicode_long: "\U0001F600" # 😀
+  escaped_quote: 'say "hi"'
+  escaped_backslash: "C:\\path"
+  line_cont: "foo \
+    bar" # ligne continuée
+
+already_safe:
+  plain_double: "hello world" # ok à convertir → 'hello world'
+  contains_single: "it's fine" # → 'it''s fine'
+  contains_colon: "key: value" # ok
+  hash: "# not a comment" # ok
+
+already_single:
+  literal_backslash_n: 'a\nb' # 4 chars : a \ n b — doit rester intact
+  doubled_quote: "don't" # apostrophe échappée
+
+ambiguous:
+  bool_like: "true" # si quotes sautent → devient bool !
+  num_like: "42" # si quotes sautent → devient int
+  null_like: "null"
+  yes_like: "yes" # piège docker-compose
+  empty: ""
+  whitespace: " "

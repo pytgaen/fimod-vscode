@@ -1,5 +1,13 @@
 import * as assert from "assert";
-import { safeJsonParse, escapeHtml, createTTLCache, getBinaryName } from "../../util.js";
+import {
+  safeJsonParse,
+  escapeHtml,
+  createTTLCache,
+  getBinaryName,
+  compareVersions,
+  isVersionAtLeast,
+  parseFimodVersion,
+} from "../../util.js";
 
 suite("safeJsonParse", () => {
   test("parses valid JSON", () => {
@@ -67,5 +75,22 @@ suite("getBinaryName", () => {
     if (process.platform !== "win32") {
       assert.strictEqual(getBinaryName(), "fimod");
     }
+  });
+});
+
+suite("version helpers", () => {
+  test("parses fimod version output", () => {
+    assert.strictEqual(parseFimodVersion("fimod 0.7.0 standard"), "0.7.0");
+  });
+
+  test("compares semantic versions", () => {
+    assert.strictEqual(compareVersions("0.7.1", "0.7.0"), 1);
+    assert.strictEqual(compareVersions("0.6.9", "0.7.0"), -1);
+    assert.strictEqual(compareVersions("v0.7.0", "0.7.0"), 0);
+  });
+
+  test("treats prerelease as lower than the stable release", () => {
+    assert.strictEqual(isVersionAtLeast("0.7.0-alpha.1", "0.7.0"), false);
+    assert.strictEqual(isVersionAtLeast("0.7.0", "0.7.0"), true);
   });
 });

@@ -33,6 +33,25 @@ suite("runPlayground", () => {
       });
       assert.strictEqual(result.kind, "error");
       assert.ok(result.errorText.includes("something went wrong"), `Unexpected error: ${result.errorText}`);
+      assert.strictEqual(result.errorSummary, "something went wrong");
+    } finally {
+      delete process.env.FAKE_FIMOD_MODE;
+    }
+  });
+
+  test("error: traceback details are preserved for non-blocking UI display", async () => {
+    process.env.FAKE_FIMOD_MODE = "traceback-error";
+    try {
+      const result = await runPlayground({
+        input: '{"x":1}',
+        inputFormat: "json",
+        outputFormat: "json",
+        expression: ".",
+      });
+      assert.strictEqual(result.kind, "error");
+      assert.strictEqual(result.errorSummary, "transform failed");
+      assert.ok(result.errorDetails.includes("Traceback (most recent call last):"), result.errorDetails);
+      assert.ok(result.errorDetails.includes("ValueError: boom"), result.errorDetails);
     } finally {
       delete process.env.FAKE_FIMOD_MODE;
     }
