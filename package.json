@@ -385,26 +385,26 @@
   "devDependencies": {
     "@types/markdown-it": "^14.1.2",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^25.9.1",
-    "@types/vscode": "^1.85.0",
-    "@typescript-eslint/eslint-plugin": "^8.59.4",
+    "@types/node": "^25.9.3",
+    "@types/vscode": "^1.120.0",
+    "@typescript-eslint/eslint-plugin": "^8.61.1",
     "@typescript-eslint/parser": "^8.59.4",
     "@vscode/test-cli": "^0.0.12",
-    "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.9.1",
-    "esbuild": "^0.28.0",
-    "eslint": "^10.4.0",
+    "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
     "mocha": "^11.7.6",
-    "prettier": "^3.8.3",
+    "prettier": "^3.8.4",
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@types/yauzl": "^2.10.3",
+    "@types/yauzl": "^3.4.0",
     "@vscode/codicons": "^0.0.45",
     "highlight.js": "^11.11.1",
-    "markdown-it": "^14.1.1",
-    "tar": "^7.5.15",
-    "yauzl": "^3.3.1"
+    "markdown-it": "^14.2.0",
+    "tar": "^7.5.16",
+    "yauzl": "^3.4.0"
   },
   "overrides": {
     "diff": "^9.0.0",
