@@ -403,7 +403,7 @@
     "@vscode/codicons": "^0.0.45",
     "highlight.js": "^11.11.1",
     "markdown-it": "^14.1.1",
-    "tar": "^7.5.15",
+    "tar": "^7.5.16",
     "yauzl": "^3.3.1"
   },
   "overrides": {
