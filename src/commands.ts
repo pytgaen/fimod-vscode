@@ -7,7 +7,9 @@ import { RegistryTreeProvider, RegistryNode } from "./registryTree.js";
 import { LocalMoldsTreeProvider, LocalMoldNode } from "./localMoldsTree.js";
 import { showMoldDetailView } from "./moldDetail.js";
 import { openPlayground, setPlaygroundLocalMoldsTree } from "./playgroundPanel.js";
+import { openClaymation } from "./claymationPanel.js";
 import { resolveMoldDetailRef, type MoldDetailCommandArg } from "./moldDetailRef.js";
+import { expandMoldTestsDirPattern, qualifyRegistryMoldRef } from "./util.js";
 
 const TESTS_DIR_OVERRIDES_KEY = "fimod.mold.testsDirOverrides";
 
@@ -32,20 +34,14 @@ async function setTestsDirOverride(ctx: vscode.ExtensionContext, moldFsPath: str
 
 function resolveTestsDir(ctx: vscode.ExtensionContext, moldUri: vscode.Uri): string {
   const override = getTestsDirOverride(ctx, moldUri.fsPath);
-  if (override) return override;
-
-  const pattern = vscode.workspace
-    .getConfiguration("fimod.mold")
-    .get<string>("testsDirPattern", "${workspaceFolder}/tests-molds/${moldName}");
-
-  const moldDir = path.dirname(moldUri.fsPath);
-  const moldName = path.basename(moldUri.fsPath, ".py");
-  const wsFolder = vscode.workspace.getWorkspaceFolder(moldUri)?.uri.fsPath ?? path.dirname(moldDir);
-
-  return pattern
-    .replace(/\$\{moldDir\}/g, moldDir)
-    .replace(/\$\{moldName\}/g, moldName)
-    .replace(/\$\{workspaceFolder\}/g, wsFolder);
+  const pattern =
+    override ??
+    vscode.workspace
+      .getConfiguration("fimod.mold")
+      .get<string>("testsDirPattern", "${workspaceFolder}/tests-molds/${moldName}");
+  const wsFolder =
+    vscode.workspace.getWorkspaceFolder(moldUri)?.uri.fsPath ?? path.dirname(path.dirname(moldUri.fsPath));
+  return expandMoldTestsDirPattern(pattern, moldUri.fsPath, wsFolder);
 }
 
 function canonicalizeDir(dirFsPath: string, moldUri: vscode.Uri): string {
@@ -236,6 +232,12 @@ export function registerCommands(
       }
     }),
 
+    // --- Claymation ---
+
+    vscode.commands.registerCommand("fimod.claymation.open", async (arg?: vscode.Uri) => {
+      await openClaymation(arg);
+    }),
+
     // --- Phase 3 — Playground ---
 
     vscode.commands.registerCommand("fimod.playground", async (arg?: vscode.Uri | LocalMoldNode | RegistryNode) => {
@@ -243,7 +245,7 @@ export function registerCommands(
         await openPlayground({
           moldRef: {
             kind: "mold",
-            cliArg: "@" + arg.mold.name,
+            cliArg: qualifyRegistryMoldRef(arg.mold.name, arg.mold.registry || arg.sourceName),
             displayName: arg.mold.name,
           },
         });

@@ -50,9 +50,11 @@ The Mold Detail view gives one page for understanding a mold:
 
 - documentation from a local README or GitHub URL
 - full source code
-- mini playground for a quick input/output check
+- an **Open in Playground** action with the current mold already selected
 
 Open it from either the Registry Molds or Workspace Molds view.
+
+Mold Detail does not provide a separate execution surface. Playground is the single place for input, format, argument, live-watch, and output controls.
 
 ## ✅ Mold Tests
 

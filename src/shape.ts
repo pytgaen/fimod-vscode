@@ -58,6 +58,7 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
   }
 
   const selection = editor.selection;
+  const documentVersion = editor.document.version;
   const text = selection.isEmpty ? editor.document.getText() : editor.document.getText(selection);
 
   if (!text.trim()) {
@@ -162,6 +163,13 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
 
   const activeEditor = await vscode.window.showTextDocument(editor.document, editor.viewColumn);
 
+  if (editor.document.version !== documentVersion) {
+    void vscode.window.showWarningMessage(
+      "The document changed during the transform. Run Shape again to use the latest content.",
+    );
+    return;
+  }
+
   const range = selection.isEmpty
     ? new vscode.Range(
         activeEditor.document.positionAt(0),
@@ -169,7 +177,10 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
       )
     : selection;
 
-  await activeEditor.edit((editBuilder) => {
+  const applied = await activeEditor.edit((editBuilder) => {
     editBuilder.replace(range, output);
   });
+  if (!applied) {
+    void vscode.window.showWarningMessage("The transform could not be applied. Run Shape again.");
+  }
 }

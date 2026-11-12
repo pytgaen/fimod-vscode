@@ -1,0 +1,454 @@
+import type * as vscode from "vscode";
+import { FORMATS } from "./format.js";
+import { getNonce } from "./util.js";
+// @ts-ignore — esbuild loads .css as text
+import hljsCss from "highlight.js/styles/vs2015.min.css";
+
+export function buildPlaygroundHtml(webview: vscode.Webview, hljsUri: vscode.Uri, codiconCssUri: vscode.Uri): string {
+  const nonce = getNonce();
+  const formatOptions = [
+    '<option value="">auto</option>',
+    ...FORMATS.map((f) => `<option value="${f}">${f}</option>`),
+  ].join("");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource};">
+  <script src="${hljsUri}" nonce="${nonce}"></script>
+  <link rel="stylesheet" href="${codiconCssUri}">
+  <style>${hljsCss}</style>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--vscode-font-family);
+      color: var(--vscode-editor-foreground);
+      background: var(--vscode-editor-background);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    body.vscode-dark, body.vscode-high-contrast { color-scheme: dark; }
+    body.vscode-light { color-scheme: light; }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--vscode-widget-border);
+    }
+    .toolbar button {
+      background: var(--vscode-button-secondaryBackground);
+      color: var(--vscode-button-secondaryForeground);
+      border: 1px solid var(--vscode-widget-border);
+      padding: 4px 10px;
+      font-size: 0.85em;
+      cursor: pointer;
+      border-radius: 3px;
+    }
+    .toolbar button { display: inline-flex; align-items: center; gap: 6px; }
+    .toolbar button .codicon { font-size: 14px; }
+    .pane-header button .codicon { font-size: 14px; vertical-align: middle; }
+    .toolbar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+    .toolbar select {
+      min-width: 118px;
+      height: 30px;
+      background: var(--vscode-dropdown-background);
+      color: var(--vscode-dropdown-foreground);
+      border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border));
+      padding: 3px 28px 3px 8px;
+      font-size: 0.85em;
+      border-radius: 3px;
+    }
+    .toolbar select:focus {
+      outline: 1px solid var(--vscode-focusBorder);
+      outline-offset: -1px;
+    }
+    .toolbar select option {
+      background: var(--vscode-dropdown-background);
+      color: var(--vscode-dropdown-foreground);
+    }
+    .toolbar select option:checked {
+      background: var(--vscode-list-activeSelectionBackground);
+      color: var(--vscode-list-activeSelectionForeground);
+    }
+    .toolbar button.primary {
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+    }
+    .toolbar button.primary:hover { background: var(--vscode-button-hoverBackground); }
+    .toolbar button.pulse { animation: pulse 1.5s infinite; border-color: var(--vscode-focusBorder); }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 var(--vscode-focusBorder); }
+      50% { box-shadow: 0 0 0 4px transparent; }
+    }
+    .toolbar label { font-size: 0.85em; color: var(--vscode-descriptionForeground); }
+    .toolbar .sep { width: 1px; height: 20px; background: var(--vscode-widget-border); }
+    .toolbar .spacer { flex: 1; }
+    .args-row {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--vscode-widget-border);
+    }
+    .args-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+      font-size: 0.75em;
+      text-transform: uppercase;
+      color: var(--vscode-descriptionForeground);
+    }
+    .args-row textarea {
+      width: 100%;
+      min-height: 40px;
+      box-sizing: border-box;
+      font-family: var(--vscode-editor-font-family);
+      font-size: var(--vscode-editor-font-size);
+      background: var(--vscode-input-background);
+      color: var(--vscode-input-foreground);
+      border: 1px solid var(--vscode-input-border);
+      padding: 4px 8px;
+      resize: vertical;
+    }
+    #inlineScript {
+      min-height: 72px;
+    }
+    #inlineScript.active-source {
+      border-color: var(--vscode-focusBorder);
+    }
+    .panes {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    .pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border-right: 1px solid var(--vscode-widget-border);
+    }
+    .pane:last-child { border-right: none; }
+    .pane-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 8px 4px 12px;
+      font-size: 0.75em;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--vscode-descriptionForeground);
+      background: var(--vscode-editorWidget-background);
+      border-bottom: 1px solid var(--vscode-widget-border);
+      min-height: 24px;
+    }
+    .pane-header .label-source {
+      text-transform: none;
+      letter-spacing: 0;
+      font-style: italic;
+      opacity: 0.7;
+    }
+    .pane-header .spacer { flex: 1; }
+    .pane-header button {
+      background: transparent;
+      color: var(--vscode-foreground);
+      border: 1px solid transparent;
+      padding: 1px 6px;
+      font-size: 1em;
+      cursor: pointer;
+      border-radius: 3px;
+    }
+    .pane-header button:hover {
+      background: var(--vscode-toolbar-hoverBackground);
+      border-color: var(--vscode-widget-border);
+    }
+    .pane-header button.pulse { animation: pulse 1.5s infinite; border-color: var(--vscode-focusBorder); }
+    .pane-header button:disabled { opacity: 0.4; cursor: default; }
+    .pane-header button:disabled:hover { background: transparent; border-color: transparent; }
+    textarea.scratchpad {
+      width: 100%;
+      height: 100%;
+      box-sizing: border-box;
+      border: none;
+      outline: none;
+      resize: none;
+      padding: 12px;
+      font-family: var(--vscode-editor-font-family);
+      font-size: var(--vscode-editor-font-size);
+      background: var(--vscode-editor-background);
+      color: var(--vscode-editor-foreground);
+    }
+    .pane-body {
+      flex: 1;
+      overflow: auto;
+      position: relative;
+    }
+    pre.code {
+      margin: 0;
+      padding: 12px;
+      font-family: var(--vscode-editor-font-family);
+      font-size: var(--vscode-editor-font-size);
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      min-height: 100%;
+      box-sizing: border-box;
+    }
+    pre.code.stale { opacity: 0.4; }
+    pre.code.placeholder { color: var(--vscode-descriptionForeground); font-style: italic; }
+    .error-banner {
+      background: var(--vscode-inputValidation-errorBackground);
+      color: var(--vscode-inputValidation-errorForeground, var(--vscode-errorForeground));
+      border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
+      border-left-width: 4px;
+      padding: 8px 12px;
+      font-family: var(--vscode-editor-font-family);
+      font-size: var(--vscode-editor-font-size);
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+    .error-title {
+      font-family: var(--vscode-font-family);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .error-summary { margin-bottom: 6px; }
+    .error-details {
+      margin: 0;
+      max-height: 180px;
+      overflow: auto;
+      padding: 6px 8px;
+      border: 1px solid var(--vscode-widget-border);
+      background: var(--vscode-textCodeBlock-background, var(--vscode-editor-background));
+      color: var(--vscode-editor-foreground);
+    }
+    .error-banner.hidden { display: none; }
+    .error-details.hidden { display: none; }
+    .status {
+      padding: 4px 12px;
+      font-size: 0.8em;
+      color: var(--vscode-descriptionForeground);
+      border-top: 1px solid var(--vscode-widget-border);
+      background: var(--vscode-statusBar-background);
+      min-height: 20px;
+    }
+    .args-row.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button id="pickMold"><i class="codicon codicon-beaker"></i><span id="moldLabel">Pick mold…</span></button>
+    <span class="sep"></span>
+    <label>in</label>
+    <select id="inputFormat">${formatOptions}</select>
+    <label>out</label>
+    <select id="outputFormat">${formatOptions}</select>
+    <span class="sep"></span>
+    <label><input type="checkbox" id="live" checked> Live</label>
+    <label><input type="checkbox" id="debug"> Debug</label>
+    <button id="run" class="primary"><i class="codicon codicon-play"></i>Run</button>
+    <button id="refresh" title="Reload mold from registry / clear caches"><i class="codicon codicon-refresh"></i></button>
+  </div>
+  <div class="args-row hidden" id="inlineRow">
+    <div class="args-label">Inline script (-e)</div>
+    <textarea id="inlineScript" placeholder="data or def transform(data, **_): return data" spellcheck="false"></textarea>
+  </div>
+  <div class="args-row" id="argsRow">
+    <div class="args-label">Mold args</div>
+    <textarea id="moldArgs" placeholder="Mold args: key=value, one per line (leave empty if none)"></textarea>
+  </div>
+  <div class="panes">
+    <div class="pane">
+      <div class="pane-header">
+        <span>Input</span>
+        <span class="label-source" id="inputSource">scratchpad</span>
+        <span class="spacer"></span>
+        <button id="pasteInput" title="Paste from clipboard"><i class="codicon codicon-clippy"></i></button>
+        <button id="loadInput" title="Load from file…"><i class="codicon codicon-folder-opened"></i></button>
+        <button id="clearInput" title="Clear"><i class="codicon codicon-close"></i></button>
+      </div>
+      <div class="pane-body"><textarea class="scratchpad" id="input" placeholder="Type, paste, or load your input here…" spellcheck="false"></textarea></div>
+    </div>
+    <div class="pane">
+      <div class="pane-header">
+        <span>Output</span>
+        <span class="spacer"></span>
+        <button id="copyOutput" title="Copy to clipboard" disabled><i class="codicon codicon-copy"></i></button>
+        <button id="saveOutput" title="Save to file…" disabled><i class="codicon codicon-save"></i></button>
+      </div>
+      <div class="pane-body">
+        <div class="error-banner hidden" id="errorBanner" role="alert">
+          <div class="error-title">Transform failed</div>
+          <div class="error-summary" id="errorSummary"></div>
+          <pre class="error-details hidden" id="errorDetails"></pre>
+        </div>
+        <pre class="code placeholder" id="output">No output yet.</pre>
+      </div>
+    </div>
+  </div>
+  <div class="status" id="status">Idle.</div>
+
+  <script nonce="${nonce}">
+    const vscode = acquireVsCodeApi();
+    const $ = (id) => document.getElementById(id);
+
+    function highlight(el, text, format) {
+      el.classList.remove('placeholder');
+      const lang = format && hljs.getLanguage(format) ? format : null;
+      if (lang) {
+        el.innerHTML = '<code>' + hljs.highlight(text, { language: lang }).value + '</code>';
+      } else {
+        el.textContent = text;
+      }
+    }
+
+    $('pickMold').addEventListener('click', () => vscode.postMessage({ type: 'pickMold' }));
+    $('pasteInput').addEventListener('click', () => vscode.postMessage({ type: 'pasteInput' }));
+    $('loadInput').addEventListener('click', () => vscode.postMessage({ type: 'pickInput' }));
+    $('clearInput').addEventListener('click', () => vscode.postMessage({ type: 'clearInput' }));
+    $('copyOutput').addEventListener('click', () => vscode.postMessage({ type: 'copyOutput' }));
+    $('saveOutput').addEventListener('click', () => vscode.postMessage({ type: 'saveOutput' }));
+    $('inputFormat').addEventListener('change', (e) => vscode.postMessage({ type: 'setInputFormat', value: e.target.value }));
+    $('outputFormat').addEventListener('change', (e) => vscode.postMessage({ type: 'setOutputFormat', value: e.target.value }));
+    $('live').addEventListener('change', (e) => vscode.postMessage({ type: 'toggleLive', value: e.target.checked }));
+    $('debug').addEventListener('change', (e) => vscode.postMessage({ type: 'toggleDebug', value: e.target.checked }));
+    $('run').addEventListener('click', () => vscode.postMessage({ type: 'run' }));
+    $('refresh').addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
+
+    let argsTimer;
+    $('moldArgs').addEventListener('input', (e) => {
+      clearTimeout(argsTimer);
+      const value = e.target.value;
+      argsTimer = setTimeout(() => vscode.postMessage({ type: 'setArgs', value }), 250);
+    });
+
+    let inlineTimer;
+    $('inlineScript').addEventListener('input', (e) => {
+      clearTimeout(inlineTimer);
+      const value = e.target.value;
+      inlineTimer = setTimeout(() => vscode.postMessage({ type: 'setInlineScript', value }), 250);
+    });
+
+    let inputTimer;
+    $('input').addEventListener('input', (e) => {
+      clearTimeout(inputTimer);
+      const value = e.target.value;
+      inputTimer = setTimeout(() => vscode.postMessage({ type: 'editInput', value }), 250);
+    });
+
+    function setOutputActionsEnabled(enabled) {
+      $('copyOutput').disabled = !enabled;
+      $('saveOutput').disabled = !enabled;
+    }
+
+    function showTransformError(msg) {
+      const summary = msg.summary || msg.message || 'Fimod returned an error.';
+      const details = msg.details || msg.message || '';
+      $('errorSummary').textContent = summary;
+      if (details && details.trim() && details.trim() !== summary.trim()) {
+        $('errorDetails').textContent = details;
+        $('errorDetails').classList.remove('hidden');
+      } else {
+        $('errorDetails').textContent = '';
+        $('errorDetails').classList.add('hidden');
+      }
+      $('errorBanner').classList.remove('hidden');
+    }
+
+    function changedStatusText(kind) {
+      if (kind === 'mold') return 'Mold changed. Run to refresh.';
+      if (kind === 'script') return 'Inline script changed. Run to refresh.';
+      if (kind === 'options') return 'Options changed. Run to refresh.';
+      return 'Input changed. Run to refresh.';
+    }
+
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      switch (msg.type) {
+        case 'state': {
+          $('moldLabel').textContent = msg.mold ? msg.mold.displayName : (msg.inlineMode ? 'Inline script' : 'Pick mold…');
+          $('pickMold').classList.toggle('pulse', !msg.mold && !msg.inlineMode);
+          {
+            const label = msg.inputSourceLabel ?? 'scratchpad';
+            $('inputSource').textContent = msg.inputIsEdited ? label + ' (edited)' : label;
+          }
+          if (document.activeElement !== $('input')) {
+            $('input').value = msg.inputText ?? '';
+          }
+          const empty = !msg.inputText;
+          $('pasteInput').classList.toggle('pulse', empty);
+          $('loadInput').classList.toggle('pulse', empty);
+          $('inputFormat').value = msg.inputFormatOverride ?? '';
+          $('outputFormat').value = msg.outputFormatOverride ?? '';
+          $('live').checked = msg.live;
+          $('debug').checked = msg.debug;
+          $('inlineRow').classList.toggle('hidden', !msg.inlineMode);
+          $('run').classList.toggle('pulse', Boolean(msg.pendingChange) && !msg.live);
+          if (msg.pendingChange && !msg.live) {
+            $('status').classList.remove('running');
+            $('status').textContent = changedStatusText(msg.pendingChange);
+          }
+          if (document.activeElement !== $('inlineScript')) {
+            $('inlineScript').value = msg.inlineScript ?? '';
+          }
+          $('inlineScript').classList.toggle('active-source', Boolean(msg.inlineMode));
+          if (document.activeElement !== $('moldArgs')) {
+            $('moldArgs').value = msg.moldArgs ?? '';
+          }
+          break;
+        }
+        case 'running':
+          $('run').classList.remove('pulse');
+          $('status').textContent = 'Running...';
+          $('status').classList.add('running');
+          break;
+        case 'result': {
+          $('run').classList.remove('pulse');
+          $('errorBanner').classList.add('hidden');
+          $('output').classList.remove('stale');
+          highlight($('output'), msg.output, msg.format);
+          setOutputActionsEnabled(true);
+          $('status').classList.remove('running');
+          $('status').textContent = '✓ ' + msg.elapsed + 'ms';
+          break;
+        }
+        case 'error': {
+          $('run').classList.remove('pulse');
+          showTransformError(msg);
+          if (msg.lastOutput) {
+            highlight($('output'), msg.lastOutput.text, msg.lastOutput.format);
+            $('output').classList.add('stale');
+            setOutputActionsEnabled(true);
+          } else {
+            $('output').textContent = '(no previous output)';
+            $('output').classList.add('placeholder');
+            $('output').classList.remove('stale');
+            setOutputActionsEnabled(false);
+          }
+          $('status').classList.remove('running');
+          $('status').textContent = msg.elapsed != null ? 'Transform failed in ' + msg.elapsed + 'ms' : 'Transform failed';
+          break;
+        }
+        case 'sourceChanged':
+          $('status').classList.remove('running');
+          $('status').textContent = msg.text;
+          $('run').classList.add('pulse');
+          if (!$('output').classList.contains('placeholder')) {
+            $('output').classList.add('stale');
+          }
+          break;
+        case 'status':
+          $('run').classList.remove('pulse');
+          $('errorBanner').classList.add('hidden');
+          if (msg.stale && !$('output').classList.contains('placeholder')) {
+            $('output').classList.add('stale');
+          }
+          $('status').classList.remove('running');
+          $('status').textContent = msg.text;
+          break;
+      }
+    });
+  </script>
+</body>
+</html>`;
+}

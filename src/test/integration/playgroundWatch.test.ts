@@ -96,6 +96,28 @@ async function waitForResultMatching(
   throw new Error(`Timed out waiting for matching watch result. Results: ${JSON.stringify(results)}`);
 }
 
+async function waitForProcessExit(pid: number, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail(`Watch process ${pid} was not terminated`);
+}
+
+async function waitForCondition(check: () => boolean, message: string, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(message);
+}
+
 suite("PlaygroundWatchRunner", () => {
   let originalBinaryPath: string | undefined;
   let fakeDir: string | undefined;
@@ -118,9 +140,22 @@ suite("PlaygroundWatchRunner", () => {
   });
 
   test("updates inline script and input without restarting the watch process", async () => {
-    const runner = new PlaygroundWatchRunner();
-    const results: WatchResult[] = [];
+    const firstResults: WatchResult[] = [];
+    const secondResults: WatchResult[] = [];
     const errors: string[] = [];
+    let handoverActive = false;
+    let firstResultCount = 0;
+    const runner = new PlaygroundWatchRunner({
+      writeFile: async (filePath, data, encoding) => {
+        await fs.writeFile(filePath, data, encoding);
+        if (handoverActive && path.basename(filePath) === "input") {
+          await waitForCondition(
+            () => firstResults.length > firstResultCount || secondResults.length > 0,
+            "The watch process did not publish while the callback handover was blocked",
+          );
+        }
+      },
+    });
 
     try {
       await runner.startOrUpdate(
@@ -129,14 +164,16 @@ suite("PlaygroundWatchRunner", () => {
         {
           onRunning: () => {},
           onResult: (output) => {
-            results.push(JSON.parse(output) as WatchResult);
+            firstResults.push(JSON.parse(output) as WatchResult);
           },
           onError: (message) => {
             errors.push(message);
           },
         },
       );
-      const first = await waitForResult(results, errors, 1);
+      const first = await waitForResult(firstResults, errors, 1);
+      firstResultCount = firstResults.length;
+      handoverActive = true;
 
       await runner.startOrUpdate(
         { inputFormat: "json", outputFormat: "json", expression: 'data["name"]' },
@@ -144,7 +181,7 @@ suite("PlaygroundWatchRunner", () => {
         {
           onRunning: () => {},
           onResult: (output) => {
-            results.push(JSON.parse(output) as WatchResult);
+            secondResults.push(JSON.parse(output) as WatchResult);
           },
           onError: (message) => {
             errors.push(message);
@@ -152,7 +189,7 @@ suite("PlaygroundWatchRunner", () => {
         },
       );
       const second = await waitForResultMatching(
-        results,
+        secondResults,
         errors,
         (result) => result.pid === first.pid && result.input === '{"name":"Grace"}',
       );
@@ -160,6 +197,7 @@ suite("PlaygroundWatchRunner", () => {
       assert.strictEqual(second.pid, first.pid);
       assert.strictEqual(second.input, '{"name":"Grace"}');
       assert.ok(second.mold.includes('return data["name"]'), second.mold);
+      assert.strictEqual(firstResults.length, firstResultCount, "The latest update leaked to obsolete callbacks");
     } finally {
       await runner.stop();
     }
@@ -216,6 +254,97 @@ suite("PlaygroundWatchRunner", () => {
       assert.strictEqual(second.input, '{"name":"Grace"}');
       assert.ok(second.mold.includes("return data['name']"), second.mold);
     } finally {
+      await runner.stop();
+    }
+  });
+
+  test("keeps only the latest concurrent restart active", async () => {
+    const runner = new PlaygroundWatchRunner();
+    const results: WatchResult[] = [];
+    const errors: string[] = [];
+    const callbacks = {
+      onRunning: () => {},
+      onResult: (output: string) => {
+        results.push(JSON.parse(output) as WatchResult);
+      },
+      onError: (message: string) => {
+        errors.push(message);
+      },
+    };
+
+    try {
+      const first = runner.startOrUpdate(
+        { inputFormat: "json", outputFormat: "json", expression: "data" },
+        { input: '{"name":"stale"}', inlineScript: { content: "data" } },
+        callbacks,
+      );
+      const second = runner.startOrUpdate(
+        { inputFormat: "yaml", outputFormat: "json", expression: "data" },
+        { input: '{"name":"latest"}', inlineScript: { content: "data" } },
+        callbacks,
+      );
+
+      await Promise.all([first, second]);
+      const result = await waitForResultMatching(results, errors, (item) => item.input === '{"name":"latest"}');
+      assert.strictEqual(result.input, '{"name":"latest"}');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepStrictEqual([...new Set(results.map((item) => item.input))], ['{"name":"latest"}']);
+    } finally {
+      await runner.stop();
+    }
+  });
+
+  test("terminates an already-started watch when a newer restart is queued", async () => {
+    const runner = new PlaygroundWatchRunner();
+    const firstResults: WatchResult[] = [];
+    const secondResults: WatchResult[] = [];
+    const errors: string[] = [];
+    let releaseFirstRunning!: () => void;
+    const firstRunningGate = new Promise<void>((resolve) => {
+      releaseFirstRunning = resolve;
+    });
+
+    try {
+      const firstStart = runner.startOrUpdate(
+        { inputFormat: "json", outputFormat: "json", expression: "data" },
+        { input: '{"name":"first"}', inlineScript: { content: "data" } },
+        {
+          onRunning: () => firstRunningGate,
+          onResult: (output) => {
+            firstResults.push(JSON.parse(output) as WatchResult);
+          },
+          onError: (message) => {
+            errors.push(message);
+          },
+        },
+      );
+      const firstResult = await waitForResult(firstResults, errors, 1);
+
+      const secondStart = runner.startOrUpdate(
+        { inputFormat: "yaml", outputFormat: "json", expression: "data" },
+        { input: '{"name":"second"}', inlineScript: { content: "data" } },
+        {
+          onRunning: () => {},
+          onResult: (output) => {
+            secondResults.push(JSON.parse(output) as WatchResult);
+          },
+          onError: (message) => {
+            errors.push(message);
+          },
+        },
+      );
+      releaseFirstRunning();
+      await Promise.all([firstStart, secondStart]);
+
+      const secondResult = await waitForResultMatching(
+        secondResults,
+        errors,
+        (item) => item.input === '{"name":"second"}',
+      );
+      assert.notStrictEqual(secondResult.pid, firstResult.pid);
+      await waitForProcessExit(firstResult.pid);
+    } finally {
+      releaseFirstRunning();
       await runner.stop();
     }
   });

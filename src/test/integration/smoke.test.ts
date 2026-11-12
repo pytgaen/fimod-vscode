@@ -21,6 +21,7 @@ const EXPECTED_COMMANDS = [
   "fimod.moldTest",
   "fimod.moldShowDetail",
   "fimod.playground",
+  "fimod.claymation.open",
   "fimod.moldSetTestsDir",
   "fimod.localMoldsSettings",
 ];

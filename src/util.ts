@@ -1,5 +1,6 @@
 import * as http from "node:http";
 import * as https from "node:https";
+import * as path from "node:path";
 
 export function getBinaryName(): string {
   return process.platform === "win32" ? "fimod.exe" : "fimod";
@@ -82,6 +83,47 @@ export function safeJsonParse<T>(text: string, fallback: T): T {
   }
 }
 
+export function expandMoldTestsDirPattern(pattern: string, moldFsPath: string, workspaceFolder: string): string {
+  const moldDir = path.dirname(moldFsPath);
+  const moldName = path.basename(moldFsPath, ".py");
+  return pattern
+    .replace(/\$\{moldDir\}/g, moldDir)
+    .replace(/\$\{moldName\}/g, moldName)
+    .replace(/\$\{workspaceFolder\}/g, workspaceFolder);
+}
+
+export function qualifyRegistryMoldRef(name: string, registry?: string): string {
+  const bareName = name.replace(/^@/, "");
+  if (bareName.includes("/")) return `@${bareName}`;
+  const bareRegistry = registry?.replace(/^@/, "");
+  return bareRegistry ? `@${bareRegistry}/${bareName}` : `@${bareName}`;
+}
+
+export function findSha256Checksum(text: string, asset: string): string | undefined {
+  let expected: string | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+    if (!match) continue;
+    const fileName = match[2].trim();
+    if (fileName !== asset && fileName !== `./${asset}`) continue;
+    const checksum = match[1].toLowerCase();
+    if (expected && expected !== checksum) return undefined;
+    expected = checksum;
+  }
+  return expected;
+}
+
+export function requireSha256Checksum(status: number, text: string, asset: string, source: string): string {
+  if (status !== 200) {
+    throw new Error(`Checksum file unavailable (HTTP ${status})`);
+  }
+  const expected = findSha256Checksum(text, asset);
+  if (!expected) {
+    throw new Error(`SHA256 checksum for "${asset}" not found or ambiguous in ${source}`);
+  }
+  return expected;
+}
+
 export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -101,25 +143,87 @@ export interface HttpResponse {
   headers: http.IncomingHttpHeaders;
 }
 
+export interface HttpGetOptions {
+  redirects?: number;
+  timeoutMs?: number;
+  maxResponseBytes?: number;
+}
+
+export const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+export const DEFAULT_HTTP_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-export function httpGet(url: string, redirects = 5): Promise<HttpResponse> {
+export function httpGet(url: string, options: HttpGetOptions | number = {}): Promise<HttpResponse> {
+  const normalized = typeof options === "number" ? { redirects: options } : options;
+  const redirects = normalized.redirects ?? 5;
+  const timeoutMs = positiveLimit(normalized.timeoutMs, DEFAULT_HTTP_TIMEOUT_MS);
+  const maxResponseBytes = positiveLimit(normalized.maxResponseBytes, DEFAULT_HTTP_MAX_RESPONSE_BYTES);
   return new Promise((resolve, reject) => {
     const mod = url.startsWith("https") ? https : http;
-    mod
-      .get(url, { headers: { "User-Agent": "fimod-vscode" } }, (res) => {
-        const status = res.statusCode ?? 0;
-        if (REDIRECT_STATUSES.has(status) && res.headers.location && redirects > 0) {
-          const next = new URL(res.headers.location, url).toString();
-          res.resume();
-          httpGet(next, redirects - 1).then(resolve, reject);
+    let settled = false;
+    let timeout: NodeJS.Timeout | undefined;
+    const request = mod.get(url, { headers: { "User-Agent": "fimod-vscode" } }, (res) => {
+      resetTimeout();
+      const status = res.statusCode ?? 0;
+      if (REDIRECT_STATUSES.has(status) && res.headers.location && redirects > 0) {
+        const next = new URL(res.headers.location, url).toString();
+        settled = true;
+        clearTimeoutHandle();
+        res.destroy();
+        httpGet(next, { ...normalized, redirects: redirects - 1, timeoutMs, maxResponseBytes }).then(resolve, reject);
+        return;
+      }
+
+      const advertisedLength = Number(res.headers["content-length"] ?? 0);
+      if (Number.isFinite(advertisedLength) && advertisedLength > maxResponseBytes) {
+        fail(new Error(`HTTP response exceeded ${maxResponseBytes} bytes: ${url}`));
+        return;
+      }
+
+      let received = 0;
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => {
+        resetTimeout();
+        received += chunk.length;
+        if (received > maxResponseBytes) {
+          fail(new Error(`HTTP response exceeded ${maxResponseBytes} bytes: ${url}`));
           return;
         }
-        const chunks: Buffer[] = [];
-        res.on("data", (c) => chunks.push(c));
-        res.on("end", () => resolve({ status, body: Buffer.concat(chunks), headers: res.headers }));
-        res.on("error", reject);
-      })
-      .on("error", reject);
+        chunks.push(chunk);
+      });
+      res.on("end", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeoutHandle();
+        resolve({ status, body: Buffer.concat(chunks), headers: res.headers });
+      });
+      res.on("aborted", () => fail(new Error(`HTTP response aborted: ${url}`)));
+      res.on("error", fail);
+    });
+
+    const clearTimeoutHandle = () => {
+      if (timeout) clearTimeout(timeout);
+      timeout = undefined;
+    };
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeoutHandle();
+      request.destroy();
+      reject(error);
+    };
+    const resetTimeout = () => {
+      clearTimeoutHandle();
+      timeout = setTimeout(() => fail(new Error(`HTTP request timed out after ${timeoutMs} ms: ${url}`)), timeoutMs);
+      timeout.unref();
+    };
+
+    request.on("error", fail);
+    resetTimeout();
   });
+}
+
+function positiveLimit(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }

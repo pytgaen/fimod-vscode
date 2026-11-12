@@ -27,10 +27,37 @@ tasks:
     cmds:
       - npm run watch
 
+  typecheck:
+    desc: TypeScript typecheck
+    deps: [install]
+    cmds:
+      - npm run typecheck
+
+  lint:
+    desc: ESLint
+    deps: [install]
+    cmds:
+      - npm run lint
+
+  test:
+    desc: Unit + integration tests
+    deps: [install]
+    cmds:
+      - npm test
+
   package:
     desc: Build .vsix for distribution
-    deps: [compile]
+    deps: [install]
     cmds:
-      - ./node_modules/.bin/vsce package
+      - npm run package
     generates:
       - "*.vsix"
+
+  quality-gate:
+    desc: Full local quality gate
+    deps: [install]
+    cmds:
+      - npm run typecheck
+      - npm run lint
+      - npm test
+      - npm run package

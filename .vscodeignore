@@ -6,6 +6,10 @@
 .codex
 .codex/**
 .github/**
+.memsearch
+.memsearch/**
+.pi
+.pi/**
 .skylos/**
 .task/**
 .vscode/**
@@ -15,11 +19,14 @@ node_modules/**
 out/**
 src/**
 scripts/**
-tests-data/**
+tests/**
 notes/**
+examples/**
 
 *.vsix
 dist/*.map
+assets/logo-favicon.jpg
+assets/logo-image.jpg
 test.yaml
 test_after.yaml
 
@@ -29,6 +36,7 @@ test_after.yaml
 .prettierignore
 .prettierrc.json
 .vscode-test.mjs
+AGENTS.md
 CLAUDE.md
 Taskfile.yml
 esbuild.mjs

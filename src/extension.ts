@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { initOutputChannel, getOutputChannel, setExtensionContext } from "./fimod.js";
-import { initStatusBar, refreshVersion } from "./statusBar.js";
+import { disposeStatusBar, initStatusBar, refreshVersion } from "./statusBar.js";
 import { ensureBinary, downloadBinary, checkForUpdates } from "./binary.js";
 import { shape, previewProvider, setLocalMoldsTree } from "./shape.js";
 import type { ShapeOptions } from "./shape.js";
@@ -8,8 +8,22 @@ import { initHistory } from "./moldPicker.js";
 import { createRegistryTree } from "./registryTree.js";
 import { createLocalMoldsTree } from "./localMoldsTree.js";
 import { registerCommands } from "./commands.js";
+import { createClaymationTestingApi, disposeClaymation, type ClaymationTestingApi } from "./claymationPanel.js";
+import { createMoldDetailTestingApi, type MoldDetailTestingApi } from "./moldDetail.js";
+import { createPlaygroundTestingApi, type PlaygroundTestingApi } from "./playgroundPanel.js";
 
-export function activate(ctx: vscode.ExtensionContext): void {
+export interface FimodExtensionApi {
+  testing?: {
+    claymation: ClaymationTestingApi;
+    moldDetail: MoldDetailTestingApi;
+    playground: PlaygroundTestingApi;
+  };
+}
+
+let activationGeneration = 0;
+
+export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
+  const generation = ++activationGeneration;
   setExtensionContext(ctx);
   initOutputChannel(ctx);
   initHistory(ctx.globalState);
@@ -43,17 +57,36 @@ export function activate(ctx: vscode.ExtensionContext): void {
   registerCommands(ctx, registryTree, localMoldsTree);
 
   // Ensure binary is available, then init status bar
-  ensureBinary(ctx)
+  void ensureBinary(ctx)
     .catch((err) => {
-      getOutputChannel().appendLine(`Binary check failed: ${err}`);
+      if (generation === activationGeneration) getOutputChannel().appendLine(`Binary check failed: ${err}`);
       return false;
     })
-    .finally(() => {
-      initStatusBar(ctx).catch((err) => {
+    .then(async () => {
+      if (generation !== activationGeneration) return;
+      await initStatusBar(ctx).catch((err) => {
         getOutputChannel().appendLine(`Status bar init failed: ${err}`);
       });
+      if (generation !== activationGeneration) {
+        disposeStatusBar();
+        return;
+      }
       void checkForUpdates(ctx);
     });
+
+  return ctx.extensionMode === vscode.ExtensionMode.Test
+    ? {
+        testing: {
+          claymation: createClaymationTestingApi(),
+          moldDetail: createMoldDetailTestingApi(),
+          playground: createPlaygroundTestingApi(),
+        },
+      }
+    : {};
 }
 
-export function deactivate(): void {}
+export function deactivate(): void {
+  activationGeneration++;
+  disposeStatusBar();
+  disposeClaymation();
+}

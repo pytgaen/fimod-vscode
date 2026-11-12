@@ -1,12 +1,12 @@
 node_modules/
 dist/
 out/
-tests-data/test-workspace/.vscode/settings.json
+tests/fixtures/workspace/.vscode/settings.json
 *.vsix
 .vscode-test/
-.astx/
 .skylos/
 .task/
+examples/
 
 # OS
 .DS_Store
@@ -27,5 +27,10 @@ npm-debug.log*
 # Coverage
 coverage/
 
+# AI
+pi-session-*.html
+.astx/
 .claude
+.pi/
 .agents/
+

@@ -1,6 +1,16 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
 import { getVersion } from "../../fimod.js";
+import { disposeStatusBar, initStatusBar, isStatusBarInitializedForTesting } from "../../statusBar.js";
+
+async function waitFor(check: () => boolean, message: string, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(message);
+}
 
 suite("getVersion", () => {
   suiteSetup(async () => {
@@ -25,6 +35,21 @@ suite("getVersion", () => {
       assert.strictEqual(version, null);
     } finally {
       await cfg.update("binaryPath", original, vscode.ConfigurationTarget.Workspace);
+    }
+  });
+
+  test("a pending version refresh cannot revive a disposed status bar", async () => {
+    const subscriptions: vscode.Disposable[] = [];
+    process.env.FAKE_FIMOD_VERSION_DELAY_MS = "150";
+    try {
+      const pending = initStatusBar({ subscriptions } as vscode.ExtensionContext);
+      await waitFor(isStatusBarInitializedForTesting, "Status bar was not initialized before its pending refresh");
+      disposeStatusBar();
+      await pending;
+      assert.strictEqual(isStatusBarInitializedForTesting(), false);
+    } finally {
+      delete process.env.FAKE_FIMOD_VERSION_DELAY_MS;
+      subscriptions.forEach((disposable) => disposable.dispose());
     }
   });
 });

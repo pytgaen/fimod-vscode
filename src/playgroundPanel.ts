@@ -1,19 +1,16 @@
 import * as vscode from "vscode";
 import * as path from "node:path";
-import * as os from "node:os";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 
-// @ts-ignore — esbuild loads .css as text
-import hljsCss from "highlight.js/styles/vs2015.min.css";
+import { buildPlaygroundHtml } from "./playgroundView.js";
 
-import { runPlayground } from "./playgroundEngine.js";
+import { runPlayground, type PlaygroundRunRequest } from "./playgroundEngine.js";
 import { PlaygroundWatchRunner, type PlaygroundWatchFiles } from "./playgroundWatch.js";
 import type { ShapeArgsInput } from "./fimodArgs.js";
-import { detectFormat, FORMATS } from "./format.js";
+import { detectFormat } from "./format.js";
 import { invalidateMoldCache } from "./fimod.js";
 import { invalidateRegistryCache } from "./registry.js";
 import { pickMoldOrExpression } from "./moldPicker.js";
-import { getNonce } from "./util.js";
 import type { LocalMoldNode, LocalMoldsTreeProvider } from "./localMoldsTree.js";
 
 export interface PlaygroundMoldRef {
@@ -26,9 +23,32 @@ export interface PlaygroundMoldRef {
 export interface OpenPlaygroundArgs {
   moldRef?: PlaygroundMoldRef;
   inputUri?: vscode.Uri;
+  preserveFocus?: boolean;
 }
 
-type PendingChangeKind = "input" | "mold" | "script";
+export interface PlaygroundTestingSnapshot {
+  hasPanel: boolean;
+  active: boolean;
+  inlineMode: boolean;
+  live: boolean;
+  pendingChange?: PendingChangeKind;
+  executionGeneration: number;
+  title?: string;
+  mold?: PlaygroundMoldRef;
+  lastOutput?: { text: string; format?: string };
+}
+
+export interface PlaygroundTestingApi {
+  getSnapshot(): PlaygroundTestingSnapshot;
+  open(args: OpenPlaygroundArgs): Promise<void>;
+  setLive(value: boolean): Promise<void>;
+  setInput(value: string): Promise<void>;
+  setOutputFormat(value: string): Promise<void>;
+  run(): Promise<void>;
+  dispose(): void;
+}
+
+type PendingChangeKind = "input" | "mold" | "script" | "options";
 
 interface LinkedInputSource {
   kind: "file";
@@ -61,7 +81,10 @@ let disposables: vscode.Disposable[] = [];
 let inputSourceDisposables: vscode.Disposable[] = [];
 let moldSourceDisposables: vscode.Disposable[] = [];
 let runTimer: NodeJS.Timeout | undefined;
-let running = false;
+let executionGeneration = 0;
+let openGeneration = 0;
+let inputLoadGeneration = 0;
+let nonLiveRunController: AbortController | undefined;
 const watchRunner = new PlaygroundWatchRunner();
 let localMoldsTreeProvider: LocalMoldsTreeProvider | undefined;
 
@@ -82,6 +105,28 @@ function initialState(): PlaygroundState {
 
 export function setPlaygroundLocalMoldsTree(provider: LocalMoldsTreeProvider): void {
   localMoldsTreeProvider = provider;
+}
+
+export function createPlaygroundTestingApi(): PlaygroundTestingApi {
+  return {
+    getSnapshot: () => ({
+      hasPanel: currentPanel !== undefined,
+      active: currentPanel?.active ?? false,
+      inlineMode: state.inlineMode,
+      live: state.live,
+      pendingChange: state.pendingChange,
+      executionGeneration,
+      title: currentPanel?.title,
+      mold: state.mold ? { ...state.mold } : undefined,
+      lastOutput: state.lastOutput ? { ...state.lastOutput } : undefined,
+    }),
+    open: openPlayground,
+    setLive: (value) => handleMessage({ type: "toggleLive", value }),
+    setInput: (value) => handleMessage({ type: "editInput", value }),
+    setOutputFormat: (value) => handleMessage({ type: "setOutputFormat", value }),
+    run: () => handleMessage({ type: "run" }),
+    dispose: () => currentPanel?.dispose(),
+  };
 }
 
 async function getWorkspaceMolds(): Promise<LocalMoldNode[]> {
@@ -116,29 +161,33 @@ function createSingleFileWatcher(fsPath: string): vscode.FileSystemWatcher {
 }
 
 export async function openPlayground(args: OpenPlaygroundArgs): Promise<void> {
+  const generation = ++openGeneration;
   if (args.moldRef) {
     state.mold = args.moldRef;
     if (args.moldRef.kind === "expression") {
       state.inlineMode = true;
       state.inlineScript = args.moldRef.cliArg;
+    } else {
+      state.inlineMode = false;
     }
     syncMoldSourceTracking();
   }
   if (args.inputUri) {
-    await linkInputFile(args.inputUri);
+    await linkInputFile(args.inputUri, generation);
+    if (generation !== openGeneration) return;
   }
 
   if (!currentPanel) {
     currentPanel = vscode.window.createWebviewPanel(
       "fimod.playground",
       "Playground",
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: args.preserveFocus ?? true },
       { enableScripts: true, localResourceRoots: [vscode.Uri.file(path.join(__dirname))] },
     );
 
     const hljsUri = currentPanel.webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, "hljs.js")));
     const codiconCssUri = currentPanel.webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, "codicon.css")));
-    currentPanel.webview.html = buildHtml(currentPanel.webview, hljsUri, codiconCssUri);
+    currentPanel.webview.html = buildPlaygroundHtml(currentPanel.webview, hljsUri, codiconCssUri);
 
     currentPanel.onDidDispose(() => {
       currentPanel = undefined;
@@ -152,12 +201,12 @@ export async function openPlayground(args: OpenPlaygroundArgs): Promise<void> {
     disposables.push(
       currentPanel.onDidChangeViewState((e) => {
         if (e.webviewPanel.active && e.webviewPanel.visible) {
-          scheduleRun(0);
+          if (state.live) scheduleRun(0);
         }
       }),
     );
   } else {
-    currentPanel.reveal(vscode.ViewColumn.Beside, true);
+    currentPanel.reveal(vscode.ViewColumn.Beside, args.preserveFocus ?? true);
   }
 
   currentPanel.title = buildTitle();
@@ -177,6 +226,9 @@ function buildTitle(): string {
 }
 
 function disposeAll(): void {
+  openGeneration++;
+  inputLoadGeneration++;
+  invalidateExecution();
   disposeMany(disposables);
   disposeInputSourceTracking();
   disposeMoldSourceTracking();
@@ -184,6 +236,13 @@ function disposeAll(): void {
     clearTimeout(runTimer);
     runTimer = undefined;
   }
+}
+
+function invalidateExecution(): number {
+  executionGeneration++;
+  nonLiveRunController?.abort();
+  nonLiveRunController = undefined;
+  return executionGeneration;
 }
 
 function disposeInputSourceTracking(): void {
@@ -195,25 +254,33 @@ function disposeMoldSourceTracking(): void {
 }
 
 function unlinkInputSource(): void {
+  inputLoadGeneration++;
   disposeInputSourceTracking();
   state.inputSource = undefined;
 }
 
 function scheduleRun(delayMs: number): void {
   if (runTimer) clearTimeout(runTimer);
+  const generation = invalidateExecution();
   runTimer = setTimeout(() => {
     runTimer = undefined;
-    void runCurrentMode();
+    void runCurrentMode(generation);
   }, delayMs);
 }
 
-async function runCurrentMode(): Promise<void> {
+function isCurrentExecution(generation: number): boolean {
+  return generation === executionGeneration;
+}
+
+async function runCurrentMode(generation: number): Promise<void> {
+  if (!isCurrentExecution(generation)) return;
   if (state.live) {
-    await runLive();
+    await runLive(generation);
     return;
   }
   await watchRunner.stop();
-  await runOnce();
+  if (!isCurrentExecution(generation)) return;
+  await runOnce(generation);
 }
 
 function missingRunStatus(): string | undefined {
@@ -229,7 +296,7 @@ function missingRunStatus(): string | undefined {
 async function postMissingRunStatus(): Promise<boolean> {
   const text = missingRunStatus();
   if (!currentPanel || !text) return false;
-  await currentPanel.webview.postMessage({ type: "status", text });
+  await currentPanel.webview.postMessage({ type: "status", text, stale: Boolean(state.lastOutput) });
   return true;
 }
 
@@ -255,6 +322,7 @@ async function postState(): Promise<void> {
 async function noteContentChanged(kind: PendingChangeKind): Promise<void> {
   state.changeGeneration++;
   state.pendingChange = kind;
+  if (state.live) invalidateExecution();
   await postState();
 
   if (state.live) {
@@ -269,6 +337,7 @@ async function noteContentChanged(kind: PendingChangeKind): Promise<void> {
 function changeStatusText(kind: PendingChangeKind): string {
   if (kind === "mold") return "Mold changed. Run to refresh.";
   if (kind === "script") return "Inline script changed. Run to refresh.";
+  if (kind === "options") return "Options changed. Run to refresh.";
   return "Input changed. Run to refresh.";
 }
 
@@ -278,9 +347,10 @@ async function clearPendingChangeIfCurrent(generation: number): Promise<void> {
   await postState();
 }
 
-async function linkInputFile(uri: vscode.Uri): Promise<boolean> {
+async function linkInputFile(uri: vscode.Uri, openToken = openGeneration): Promise<boolean> {
   if (uri.scheme !== "file") return false;
 
+  const loadToken = ++inputLoadGeneration;
   disposeInputSourceTracking();
   const source: LinkedInputSource = {
     kind: "file",
@@ -293,14 +363,17 @@ async function linkInputFile(uri: vscode.Uri): Promise<boolean> {
   state.inputIsEdited = false;
 
   try {
-    await refreshLinkedInputSource(source, { initial: true });
+    await refreshLinkedInputSource(source, { initial: true, loadToken });
   } catch (e) {
+    if (openToken !== openGeneration || loadToken !== inputLoadGeneration || state.inputSource !== source) return false;
     unlinkInputSource();
     state.inputText = "";
     state.inputSourceLabel = undefined;
     void vscode.window.showErrorMessage(`Cannot read input: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
+
+  if (openToken !== openGeneration || loadToken !== inputLoadGeneration || state.inputSource !== source) return false;
 
   trackLinkedInputSource(source);
   return true;
@@ -315,13 +388,17 @@ async function readLinkedInputText(source: LinkedInputSource): Promise<{ text: s
   return { text: await readFile(source.fsPath, "utf-8"), edited: false };
 }
 
-async function refreshLinkedInputSource(source: LinkedInputSource, options: { initial?: boolean } = {}): Promise<void> {
-  if (!state.inputSource || !isSameFsPath(state.inputSource.fsPath, source.fsPath)) return;
+async function refreshLinkedInputSource(
+  source: LinkedInputSource,
+  options: { initial?: boolean; loadToken?: number } = {},
+): Promise<void> {
+  const loadToken = options.loadToken ?? inputLoadGeneration;
+  if (loadToken !== inputLoadGeneration || state.inputSource !== source) return;
 
   const previousText = state.inputText;
   const previousEdited = state.inputIsEdited;
   const { text, edited } = await readLinkedInputText(source);
-  if (!state.inputSource || !isSameFsPath(state.inputSource.fsPath, source.fsPath)) return;
+  if (loadToken !== inputLoadGeneration || state.inputSource !== source) return;
 
   state.inputText = text;
   state.inputSourceLabel = source.label;
@@ -341,7 +418,7 @@ function trackLinkedInputSource(source: LinkedInputSource): void {
 
   const refresh = () => {
     void refreshLinkedInputSource(source).catch(async (e) => {
-      if (state.inputSource && isSameFsPath(state.inputSource.fsPath, source.fsPath)) {
+      if (state.inputSource === source) {
         state.inputText = "";
         state.inputSourceLabel = source.label;
         state.inputIsEdited = false;
@@ -408,22 +485,6 @@ function syncMoldSourceTracking(): void {
   );
 }
 
-async function runPlaygroundWithCurrentMold(request: ShapeArgsInput & { input: string }) {
-  const localMold = currentOpenLocalMold();
-  if (!localMold || request.mold !== localMold.sourcePath) {
-    return await runPlayground(request);
-  }
-
-  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "fimod-playground-mold-"));
-  const tmpMoldPath = path.join(tmpDir, path.basename(localMold.sourcePath) || "mold.py");
-  await writeFile(tmpMoldPath, localMold.content, "utf-8");
-  try {
-    return await runPlayground({ ...request, mold: tmpMoldPath });
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
 function buildWatchFiles(input: string, mold: PlaygroundMoldRef): PlaygroundWatchFiles {
   if (mold.kind === "expression") {
     return { input, inlineScript: { content: mold.cliArg } };
@@ -432,24 +493,29 @@ function buildWatchFiles(input: string, mold: PlaygroundMoldRef): PlaygroundWatc
   return localMold ? { input, localMold } : { input };
 }
 
-async function runOnce(): Promise<void> {
-  if (!currentPanel || running) return;
+async function runOnce(generation: number): Promise<void> {
+  if (!currentPanel || !isCurrentExecution(generation)) return;
   if (await postMissingRunStatus()) {
     return;
   }
 
+  const panel = currentPanel;
   const inputText = state.inputText;
   const mold = state.mold;
   if (!mold) return;
-  const runGeneration = state.changeGeneration;
+  const changeGeneration = state.changeGeneration;
   const detected = detectFormat(inputText, "");
   const effectiveInputFormat = state.inputFormatOverride ?? detected;
-  const request: ShapeArgsInput & { input: string } = {
+  const effectiveOutputFormat = state.outputFormatOverride ?? effectiveInputFormat;
+  const controller = new AbortController();
+  nonLiveRunController = controller;
+  const request: PlaygroundRunRequest & { input: string } = {
     debug: state.debug,
     input: inputText,
     inputFormat: state.inputFormatOverride,
     outputFormat: state.outputFormatOverride,
     moldArgs: state.moldArgs ? state.moldArgs.split("\n") : undefined,
+    signal: controller.signal,
   };
   if (mold.kind === "expression") {
     request.expression = mold.cliArg;
@@ -457,16 +523,20 @@ async function runOnce(): Promise<void> {
     request.mold = mold.cliArg;
   }
 
-  await currentPanel.webview.postMessage({ type: "running" });
+  await panel.webview.postMessage({ type: "running" });
+  if (!isCurrentExecution(generation) || currentPanel !== panel) {
+    controller.abort();
+    return;
+  }
 
-  running = true;
   const t0 = Date.now();
-  const result = await runPlaygroundWithCurrentMold(request);
+  const result = await runPlayground(request, currentOpenLocalMold());
   const elapsed = Date.now() - t0;
-  running = false;
+  if (nonLiveRunController === controller) nonLiveRunController = undefined;
+  if (!isCurrentExecution(generation) || currentPanel !== panel || controller.signal.aborted) return;
 
   if (result.kind === "error") {
-    await currentPanel.webview.postMessage({
+    await panel.webview.postMessage({
       type: "error",
       message: result.errorText,
       summary: result.errorSummary,
@@ -475,20 +545,19 @@ async function runOnce(): Promise<void> {
       elapsed,
     });
   } else {
-    const outFormat = state.outputFormatOverride ?? effectiveInputFormat;
-    state.lastOutput = { text: result.output, format: outFormat };
-    await currentPanel.webview.postMessage({
+    state.lastOutput = { text: result.output, format: effectiveOutputFormat };
+    await panel.webview.postMessage({
       type: "result",
       output: result.output,
-      format: outFormat,
+      format: effectiveOutputFormat,
       elapsed,
     });
   }
-  await clearPendingChangeIfCurrent(runGeneration);
+  await clearPendingChangeIfCurrent(changeGeneration);
 }
 
-async function runLive(): Promise<void> {
-  if (!currentPanel) return;
+async function runLive(generation: number): Promise<void> {
+  if (!currentPanel || !isCurrentExecution(generation)) return;
   if (await postMissingRunStatus()) {
     await watchRunner.stop();
     return;
@@ -516,12 +585,12 @@ async function runLive(): Promise<void> {
 
   await watchRunner.startOrUpdate(request, buildWatchFiles(inputText, mold), {
     onRunning: async () => {
-      if (currentPanel) {
+      if (currentPanel && isCurrentExecution(generation)) {
         await currentPanel.webview.postMessage({ type: "running" });
       }
     },
     onResult: async (output, elapsed) => {
-      if (!currentPanel) return;
+      if (!currentPanel || !isCurrentExecution(generation)) return;
       state.lastOutput = { text: output, format: effectiveOutputFormat };
       await currentPanel.webview.postMessage({
         type: "result",
@@ -532,7 +601,7 @@ async function runLive(): Promise<void> {
       await clearPendingChangeIfCurrent(runGeneration);
     },
     onError: async (message, elapsed) => {
-      if (!currentPanel) return;
+      if (!currentPanel || !isCurrentExecution(generation)) return;
       const error = normalizeErrorMessage(message);
       await currentPanel.webview.postMessage({
         type: "error",
@@ -567,6 +636,14 @@ async function applyStateChange(options: { run: boolean } = { run: true }): Prom
 async function applyInputChange(): Promise<void> {
   if (currentPanel) currentPanel.title = buildTitle();
   await noteContentChanged("input");
+}
+
+async function applyOptionsChange(): Promise<void> {
+  if (state.live) {
+    scheduleRun(DEBOUNCE_MS);
+    return;
+  }
+  await noteContentChanged("options");
 }
 
 async function setInlineScript(value: string): Promise<void> {
@@ -665,14 +742,15 @@ async function copyOutput(): Promise<void> {
 }
 
 async function saveOutput(): Promise<void> {
-  if (!state.lastOutput) return;
-  const ext = state.lastOutput.format ?? "txt";
+  const output = state.lastOutput ? { ...state.lastOutput } : undefined;
+  if (!output) return;
+  const ext = output.format ?? "txt";
   const defaultUri = vscode.workspace.workspaceFolders?.[0]
     ? vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, `playground-output.${ext}`)
     : undefined;
   const target = await vscode.window.showSaveDialog({ defaultUri, saveLabel: "Save Playground output" });
   if (!target) return;
-  await vscode.workspace.fs.writeFile(target, Buffer.from(state.lastOutput.text, "utf-8"));
+  await vscode.workspace.fs.writeFile(target, Buffer.from(output.text, "utf-8"));
   void vscode.window.showInformationMessage(`Saved → ${path.basename(target.fsPath)}`);
 }
 
@@ -719,15 +797,15 @@ async function handleMessage(msg: InboundMessage): Promise<void> {
       break;
     case "setInputFormat":
       state.inputFormatOverride = msg.value || undefined;
-      if (state.live) scheduleRun(DEBOUNCE_MS);
+      await applyOptionsChange();
       break;
     case "setOutputFormat":
       state.outputFormatOverride = msg.value || undefined;
-      if (state.live) scheduleRun(DEBOUNCE_MS);
+      await applyOptionsChange();
       break;
     case "setArgs":
       state.moldArgs = msg.value ?? "";
-      if (state.live) scheduleRun(DEBOUNCE_MS);
+      await applyOptionsChange();
       break;
     case "setInlineScript":
       await setInlineScript(msg.value ?? "");
@@ -749,7 +827,7 @@ async function handleMessage(msg: InboundMessage): Promise<void> {
       break;
     case "toggleDebug":
       state.debug = Boolean(msg.value);
-      if (state.live) scheduleRun(0);
+      await applyOptionsChange();
       break;
     case "run":
       scheduleRun(0);
@@ -760,449 +838,4 @@ async function handleMessage(msg: InboundMessage): Promise<void> {
       scheduleRun(0);
       break;
   }
-}
-
-function buildHtml(webview: vscode.Webview, hljsUri: vscode.Uri, codiconCssUri: vscode.Uri): string {
-  const nonce = getNonce();
-  const formatOptions = [
-    '<option value="">auto</option>',
-    ...FORMATS.map((f) => `<option value="${f}">${f}</option>`),
-  ].join("");
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource};">
-  <script src="${hljsUri}" nonce="${nonce}"></script>
-  <link rel="stylesheet" href="${codiconCssUri}">
-  <style>${hljsCss}</style>
-  <style>
-    html, body { height: 100%; margin: 0; }
-    body {
-      font-family: var(--vscode-font-family);
-      color: var(--vscode-editor-foreground);
-      background: var(--vscode-editor-background);
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-    }
-    body.vscode-dark, body.vscode-high-contrast { color-scheme: dark; }
-    body.vscode-light { color-scheme: light; }
-    .toolbar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 12px;
-      flex-wrap: wrap;
-      border-bottom: 1px solid var(--vscode-widget-border);
-    }
-    .toolbar button {
-      background: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      border: 1px solid var(--vscode-widget-border);
-      padding: 4px 10px;
-      font-size: 0.85em;
-      cursor: pointer;
-      border-radius: 3px;
-    }
-    .toolbar button { display: inline-flex; align-items: center; gap: 6px; }
-    .toolbar button .codicon { font-size: 14px; }
-    .pane-header button .codicon { font-size: 14px; vertical-align: middle; }
-    .toolbar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    .toolbar select {
-      min-width: 118px;
-      height: 30px;
-      background: var(--vscode-dropdown-background);
-      color: var(--vscode-dropdown-foreground);
-      border: 1px solid var(--vscode-dropdown-border, var(--vscode-widget-border));
-      padding: 3px 28px 3px 8px;
-      font-size: 0.85em;
-      border-radius: 3px;
-    }
-    .toolbar select:focus {
-      outline: 1px solid var(--vscode-focusBorder);
-      outline-offset: -1px;
-    }
-    .toolbar select option {
-      background: var(--vscode-dropdown-background);
-      color: var(--vscode-dropdown-foreground);
-    }
-    .toolbar select option:checked {
-      background: var(--vscode-list-activeSelectionBackground);
-      color: var(--vscode-list-activeSelectionForeground);
-    }
-    .toolbar button.primary {
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
-    }
-    .toolbar button.primary:hover { background: var(--vscode-button-hoverBackground); }
-    .toolbar button.pulse { animation: pulse 1.5s infinite; border-color: var(--vscode-focusBorder); }
-    @keyframes pulse {
-      0%, 100% { box-shadow: 0 0 0 0 var(--vscode-focusBorder); }
-      50% { box-shadow: 0 0 0 4px transparent; }
-    }
-    .toolbar label { font-size: 0.85em; color: var(--vscode-descriptionForeground); }
-    .toolbar .sep { width: 1px; height: 20px; background: var(--vscode-widget-border); }
-    .toolbar .spacer { flex: 1; }
-    .args-row {
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--vscode-widget-border);
-    }
-    .args-label {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-bottom: 4px;
-      font-size: 0.75em;
-      text-transform: uppercase;
-      color: var(--vscode-descriptionForeground);
-    }
-    .args-row textarea {
-      width: 100%;
-      min-height: 40px;
-      box-sizing: border-box;
-      font-family: var(--vscode-editor-font-family);
-      font-size: var(--vscode-editor-font-size);
-      background: var(--vscode-input-background);
-      color: var(--vscode-input-foreground);
-      border: 1px solid var(--vscode-input-border);
-      padding: 4px 8px;
-      resize: vertical;
-    }
-    #inlineScript {
-      min-height: 72px;
-    }
-    #inlineScript.active-source {
-      border-color: var(--vscode-focusBorder);
-    }
-    .panes {
-      flex: 1;
-      display: flex;
-      min-height: 0;
-    }
-    .pane {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      border-right: 1px solid var(--vscode-widget-border);
-    }
-    .pane:last-child { border-right: none; }
-    .pane-header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 8px 4px 12px;
-      font-size: 0.75em;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--vscode-descriptionForeground);
-      background: var(--vscode-editorWidget-background);
-      border-bottom: 1px solid var(--vscode-widget-border);
-      min-height: 24px;
-    }
-    .pane-header .label-source {
-      text-transform: none;
-      letter-spacing: 0;
-      font-style: italic;
-      opacity: 0.7;
-    }
-    .pane-header .spacer { flex: 1; }
-    .pane-header button {
-      background: transparent;
-      color: var(--vscode-foreground);
-      border: 1px solid transparent;
-      padding: 1px 6px;
-      font-size: 1em;
-      cursor: pointer;
-      border-radius: 3px;
-    }
-    .pane-header button:hover {
-      background: var(--vscode-toolbar-hoverBackground);
-      border-color: var(--vscode-widget-border);
-    }
-    .pane-header button.pulse { animation: pulse 1.5s infinite; border-color: var(--vscode-focusBorder); }
-    .pane-header button:disabled { opacity: 0.4; cursor: default; }
-    .pane-header button:disabled:hover { background: transparent; border-color: transparent; }
-    textarea.scratchpad {
-      width: 100%;
-      height: 100%;
-      box-sizing: border-box;
-      border: none;
-      outline: none;
-      resize: none;
-      padding: 12px;
-      font-family: var(--vscode-editor-font-family);
-      font-size: var(--vscode-editor-font-size);
-      background: var(--vscode-editor-background);
-      color: var(--vscode-editor-foreground);
-    }
-    .pane-body {
-      flex: 1;
-      overflow: auto;
-      position: relative;
-    }
-    pre.code {
-      margin: 0;
-      padding: 12px;
-      font-family: var(--vscode-editor-font-family);
-      font-size: var(--vscode-editor-font-size);
-      white-space: pre-wrap;
-      word-wrap: break-word;
-      min-height: 100%;
-      box-sizing: border-box;
-    }
-    pre.code.stale { opacity: 0.4; }
-    pre.code.placeholder { color: var(--vscode-descriptionForeground); font-style: italic; }
-    .error-banner {
-      background: var(--vscode-inputValidation-errorBackground);
-      color: var(--vscode-inputValidation-errorForeground, var(--vscode-errorForeground));
-      border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
-      border-left-width: 4px;
-      padding: 8px 12px;
-      font-family: var(--vscode-editor-font-family);
-      font-size: var(--vscode-editor-font-size);
-      white-space: pre-wrap;
-      word-wrap: break-word;
-    }
-    .error-title {
-      font-family: var(--vscode-font-family);
-      font-weight: 600;
-      margin-bottom: 4px;
-    }
-    .error-summary { margin-bottom: 6px; }
-    .error-details {
-      margin: 0;
-      max-height: 180px;
-      overflow: auto;
-      padding: 6px 8px;
-      border: 1px solid var(--vscode-widget-border);
-      background: var(--vscode-textCodeBlock-background, var(--vscode-editor-background));
-      color: var(--vscode-editor-foreground);
-    }
-    .error-banner.hidden { display: none; }
-    .error-details.hidden { display: none; }
-    .status {
-      padding: 4px 12px;
-      font-size: 0.8em;
-      color: var(--vscode-descriptionForeground);
-      border-top: 1px solid var(--vscode-widget-border);
-      background: var(--vscode-statusBar-background);
-      min-height: 20px;
-    }
-    .args-row.hidden { display: none; }
-  </style>
-</head>
-<body>
-  <div class="toolbar">
-    <button id="pickMold"><i class="codicon codicon-beaker"></i><span id="moldLabel">Pick mold…</span></button>
-    <span class="sep"></span>
-    <label>in</label>
-    <select id="inputFormat">${formatOptions}</select>
-    <label>out</label>
-    <select id="outputFormat">${formatOptions}</select>
-    <span class="sep"></span>
-    <label><input type="checkbox" id="live" checked> Live</label>
-    <label><input type="checkbox" id="debug"> Debug</label>
-    <button id="run" class="primary"><i class="codicon codicon-play"></i>Run</button>
-    <button id="refresh" title="Reload mold from registry / clear caches"><i class="codicon codicon-refresh"></i></button>
-  </div>
-  <div class="args-row hidden" id="inlineRow">
-    <div class="args-label">Inline script (-e)</div>
-    <textarea id="inlineScript" placeholder="data or def transform(data, **_): return data" spellcheck="false"></textarea>
-  </div>
-  <div class="args-row" id="argsRow">
-    <div class="args-label">Mold args</div>
-    <textarea id="moldArgs" placeholder="Mold args: key=value, one per line (leave empty if none)"></textarea>
-  </div>
-  <div class="panes">
-    <div class="pane">
-      <div class="pane-header">
-        <span>Input</span>
-        <span class="label-source" id="inputSource">scratchpad</span>
-        <span class="spacer"></span>
-        <button id="pasteInput" title="Paste from clipboard"><i class="codicon codicon-clippy"></i></button>
-        <button id="loadInput" title="Load from file…"><i class="codicon codicon-folder-opened"></i></button>
-        <button id="clearInput" title="Clear"><i class="codicon codicon-close"></i></button>
-      </div>
-      <div class="pane-body"><textarea class="scratchpad" id="input" placeholder="Type, paste, or load your input here…" spellcheck="false"></textarea></div>
-    </div>
-    <div class="pane">
-      <div class="pane-header">
-        <span>Output</span>
-        <span class="spacer"></span>
-        <button id="copyOutput" title="Copy to clipboard" disabled><i class="codicon codicon-copy"></i></button>
-        <button id="saveOutput" title="Save to file…" disabled><i class="codicon codicon-save"></i></button>
-      </div>
-      <div class="pane-body">
-        <div class="error-banner hidden" id="errorBanner" role="alert">
-          <div class="error-title">Transform failed</div>
-          <div class="error-summary" id="errorSummary"></div>
-          <pre class="error-details hidden" id="errorDetails"></pre>
-        </div>
-        <pre class="code placeholder" id="output">No output yet.</pre>
-      </div>
-    </div>
-  </div>
-  <div class="status" id="status">Idle.</div>
-
-  <script nonce="${nonce}">
-    const vscode = acquireVsCodeApi();
-    const $ = (id) => document.getElementById(id);
-
-    function highlight(el, text, format) {
-      el.classList.remove('placeholder');
-      const lang = format && hljs.getLanguage(format) ? format : null;
-      if (lang) {
-        el.innerHTML = '<code>' + hljs.highlight(text, { language: lang }).value + '</code>';
-      } else {
-        el.textContent = text;
-      }
-    }
-
-    $('pickMold').addEventListener('click', () => vscode.postMessage({ type: 'pickMold' }));
-    $('pasteInput').addEventListener('click', () => vscode.postMessage({ type: 'pasteInput' }));
-    $('loadInput').addEventListener('click', () => vscode.postMessage({ type: 'pickInput' }));
-    $('clearInput').addEventListener('click', () => vscode.postMessage({ type: 'clearInput' }));
-    $('copyOutput').addEventListener('click', () => vscode.postMessage({ type: 'copyOutput' }));
-    $('saveOutput').addEventListener('click', () => vscode.postMessage({ type: 'saveOutput' }));
-    $('inputFormat').addEventListener('change', (e) => vscode.postMessage({ type: 'setInputFormat', value: e.target.value }));
-    $('outputFormat').addEventListener('change', (e) => vscode.postMessage({ type: 'setOutputFormat', value: e.target.value }));
-    $('live').addEventListener('change', (e) => vscode.postMessage({ type: 'toggleLive', value: e.target.checked }));
-    $('debug').addEventListener('change', (e) => vscode.postMessage({ type: 'toggleDebug', value: e.target.checked }));
-    $('run').addEventListener('click', () => vscode.postMessage({ type: 'run' }));
-    $('refresh').addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
-
-    let argsTimer;
-    $('moldArgs').addEventListener('input', (e) => {
-      clearTimeout(argsTimer);
-      const value = e.target.value;
-      argsTimer = setTimeout(() => vscode.postMessage({ type: 'setArgs', value }), 250);
-    });
-
-    let inlineTimer;
-    $('inlineScript').addEventListener('input', (e) => {
-      clearTimeout(inlineTimer);
-      const value = e.target.value;
-      inlineTimer = setTimeout(() => vscode.postMessage({ type: 'setInlineScript', value }), 250);
-    });
-
-    let inputTimer;
-    $('input').addEventListener('input', (e) => {
-      clearTimeout(inputTimer);
-      const value = e.target.value;
-      inputTimer = setTimeout(() => vscode.postMessage({ type: 'editInput', value }), 250);
-    });
-
-    function setOutputActionsEnabled(enabled) {
-      $('copyOutput').disabled = !enabled;
-      $('saveOutput').disabled = !enabled;
-    }
-
-    function showTransformError(msg) {
-      const summary = msg.summary || msg.message || 'Fimod returned an error.';
-      const details = msg.details || msg.message || '';
-      $('errorSummary').textContent = summary;
-      if (details && details.trim() && details.trim() !== summary.trim()) {
-        $('errorDetails').textContent = details;
-        $('errorDetails').classList.remove('hidden');
-      } else {
-        $('errorDetails').textContent = '';
-        $('errorDetails').classList.add('hidden');
-      }
-      $('errorBanner').classList.remove('hidden');
-    }
-
-    function changedStatusText(kind) {
-      if (kind === 'mold') return 'Mold changed. Run to refresh.';
-      if (kind === 'script') return 'Inline script changed. Run to refresh.';
-      return 'Input changed. Run to refresh.';
-    }
-
-    window.addEventListener('message', (event) => {
-      const msg = event.data;
-      switch (msg.type) {
-        case 'state': {
-          $('moldLabel').textContent = msg.mold ? msg.mold.displayName : (msg.inlineMode ? 'Inline script' : 'Pick mold…');
-          $('pickMold').classList.toggle('pulse', !msg.mold && !msg.inlineMode);
-          {
-            const label = msg.inputSourceLabel ?? 'scratchpad';
-            $('inputSource').textContent = msg.inputIsEdited ? label + ' (edited)' : label;
-          }
-          if (document.activeElement !== $('input')) {
-            $('input').value = msg.inputText ?? '';
-          }
-          const empty = !msg.inputText;
-          $('pasteInput').classList.toggle('pulse', empty);
-          $('loadInput').classList.toggle('pulse', empty);
-          $('inputFormat').value = msg.inputFormatOverride ?? '';
-          $('outputFormat').value = msg.outputFormatOverride ?? '';
-          $('live').checked = msg.live;
-          $('debug').checked = msg.debug;
-          $('inlineRow').classList.toggle('hidden', !msg.inlineMode);
-          $('run').classList.toggle('pulse', Boolean(msg.pendingChange) && !msg.live);
-          if (msg.pendingChange && !msg.live) {
-            $('status').classList.remove('running');
-            $('status').textContent = changedStatusText(msg.pendingChange);
-          }
-          if (document.activeElement !== $('inlineScript')) {
-            $('inlineScript').value = msg.inlineScript ?? '';
-          }
-          $('inlineScript').classList.toggle('active-source', Boolean(msg.inlineMode));
-          if (document.activeElement !== $('moldArgs')) {
-            $('moldArgs').value = msg.moldArgs ?? '';
-          }
-          break;
-        }
-        case 'running':
-          $('run').classList.remove('pulse');
-          $('status').textContent = 'Running...';
-          $('status').classList.add('running');
-          break;
-        case 'result': {
-          $('run').classList.remove('pulse');
-          $('errorBanner').classList.add('hidden');
-          $('output').classList.remove('stale');
-          highlight($('output'), msg.output, msg.format);
-          setOutputActionsEnabled(true);
-          $('status').classList.remove('running');
-          $('status').textContent = '✓ ' + msg.elapsed + 'ms';
-          break;
-        }
-        case 'error': {
-          $('run').classList.remove('pulse');
-          showTransformError(msg);
-          if (msg.lastOutput) {
-            highlight($('output'), msg.lastOutput.text, msg.lastOutput.format);
-            $('output').classList.add('stale');
-            setOutputActionsEnabled(true);
-          } else {
-            $('output').textContent = '(no previous output)';
-            $('output').classList.add('placeholder');
-            $('output').classList.remove('stale');
-            setOutputActionsEnabled(false);
-          }
-          $('status').classList.remove('running');
-          $('status').textContent = msg.elapsed != null ? 'Transform failed in ' + msg.elapsed + 'ms' : 'Transform failed';
-          break;
-        }
-        case 'sourceChanged':
-          $('status').classList.remove('running');
-          $('status').textContent = msg.text;
-          $('run').classList.add('pulse');
-          if (!$('output').classList.contains('placeholder')) {
-            $('output').classList.add('stale');
-          }
-          break;
-        case 'status':
-          $('run').classList.remove('pulse');
-          $('errorBanner').classList.add('hidden');
-          $('status').classList.remove('running');
-          $('status').textContent = msg.text;
-          break;
-      }
-    });
-  </script>
-</body>
-</html>`;
 }

@@ -1,7 +1,9 @@
 import * as assert from "assert";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { isMoldContent, extractDocstring, LocalMoldsTreeProvider } from "../../localMoldsTree.js";
+import { isMoldContent, extractDocstring, LocalMoldsTreeProvider, createLocalMoldsTree } from "../../localMoldsTree.js";
 
 suite("isMoldContent", () => {
   test("detects def transform(", () => {
@@ -67,7 +69,7 @@ suite("LocalMoldsTreeProvider", () => {
   test("getChildren() includes molds from configured scanPaths", async () => {
     const config = vscode.workspace.getConfiguration("fimod.mold");
     const previous = config.get<string[]>("scanPaths", []);
-    const externalDir = path.resolve(__dirname, "../../../tests-data/workspace-mold");
+    const externalDir = path.resolve(__dirname, "../../../tests/fixtures/workspace-mold");
 
     await config.update("scanPaths", [externalDir], vscode.ConfigurationTarget.Workspace);
     provider.refresh();
@@ -104,5 +106,129 @@ suite("LocalMoldsTreeProvider", () => {
     await provider.getChildren();
     provider.refresh();
     assert.deepStrictEqual(provider.getCachedChildren(), []);
+  });
+
+  test("obsolete scan after refresh does not repopulate cache", async () => {
+    let releaseRead: (() => void) | undefined;
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+
+    const slowProvider = new LocalMoldsTreeProvider({
+      readFile: async (uri) => {
+        if (uri.fsPath.endsWith("upper.py")) {
+          await readGate;
+        }
+        return vscode.workspace.fs.readFile(uri);
+      },
+    });
+
+    const pending = slowProvider.getChildren();
+    slowProvider.refresh();
+    releaseRead?.();
+    const staleResult = await pending;
+    assert.deepStrictEqual(staleResult, []);
+    assert.deepStrictEqual(slowProvider.getCachedChildren(), []);
+  });
+
+  test("invalid file read is skipped without failing the whole view", async () => {
+    const tolerantProvider = new LocalMoldsTreeProvider({
+      readFile: async (uri) => {
+        if (uri.fsPath.endsWith("upper.py")) {
+          throw new Error("simulated read failure");
+        }
+        return vscode.workspace.fs.readFile(uri);
+      },
+    });
+
+    const nodes = await tolerantProvider.getChildren();
+    assert.ok(Array.isArray(nodes));
+    assert.ok(!nodes.some((node) => node.uri.fsPath.endsWith("upper.py")));
+  });
+
+  test("configured scanPaths are not starved by a previous external root at MAX_MOLDS", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "fimod-local-molds-"));
+    const firstRoot = path.join(tmp, "first-root");
+    const secondRoot = path.join(tmp, "second-root");
+    await fs.mkdir(firstRoot, { recursive: true });
+    await fs.mkdir(secondRoot, { recursive: true });
+
+    await Promise.all(
+      Array.from({ length: 500 }, (_, index) =>
+        fs.writeFile(
+          path.join(firstRoot, `mold-${String(index).padStart(3, "0")}.py`),
+          "def transform(data):\n    return data\n",
+        ),
+      ),
+    );
+    await fs.writeFile(path.join(secondRoot, "not-starved.py"), "def transform(data):\n    return data\n");
+
+    const config = vscode.workspace.getConfiguration("fimod.mold");
+    const previous = config.get<string[]>("scanPaths", []);
+
+    await config.update("scanPaths", [firstRoot, secondRoot], vscode.ConfigurationTarget.Workspace);
+    provider.refresh();
+    try {
+      const nodes = await provider.getChildren();
+      assert.ok(nodes.some((node) => node.uri.fsPath === path.join(secondRoot, "not-starved.py")));
+    } finally {
+      await config.update("scanPaths", previous, vscode.ConfigurationTarget.Workspace);
+      provider.refresh();
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("createLocalMoldsTree watches external roots and rebuilds after workspace-folder changes", async () => {
+    const config = vscode.workspace.getConfiguration("fimod.mold");
+    const previous = config.get<string[]>("scanPaths", []);
+    const externalDir = path.resolve(__dirname, "../../../tests/fixtures/workspace-mold");
+    const originalCreateWatcher = vscode.workspace.createFileSystemWatcher;
+    const originalOnDidChangeWorkspaceFolders = vscode.workspace.onDidChangeWorkspaceFolders;
+    const watchedPatterns: string[] = [];
+    let workspaceFoldersListener: ((event: vscode.WorkspaceFoldersChangeEvent) => unknown) | undefined;
+
+    (
+      vscode.workspace as { createFileSystemWatcher: typeof vscode.workspace.createFileSystemWatcher }
+    ).createFileSystemWatcher = (globPattern, ignoreCreateEvents, ignoreChangeEvents, ignoreDeleteEvents) => {
+      watchedPatterns.push(typeof globPattern === "string" ? globPattern : globPattern.baseUri.fsPath);
+      return originalCreateWatcher.call(
+        vscode.workspace,
+        globPattern,
+        ignoreCreateEvents,
+        ignoreChangeEvents,
+        ignoreDeleteEvents,
+      );
+    };
+    (
+      vscode.workspace as { onDidChangeWorkspaceFolders: typeof vscode.workspace.onDidChangeWorkspaceFolders }
+    ).onDidChangeWorkspaceFolders = (listener, thisArgs, disposables) => {
+      workspaceFoldersListener = (event) => listener.call(thisArgs, event);
+      const disposable = new vscode.Disposable(() => {});
+      disposables?.push(disposable);
+      return disposable;
+    };
+
+    await config.update("scanPaths", [externalDir], vscode.ConfigurationTarget.Workspace);
+    const subscriptions: vscode.Disposable[] = [];
+    try {
+      const tree = createLocalMoldsTree({ subscriptions } as vscode.ExtensionContext);
+      assert.ok(watchedPatterns.includes(externalDir), "Expected watcher for configured external scanPath");
+      await tree.getChildren();
+      assert.ok(tree.getCachedChildren().length > 0, "Expected a populated cache before the workspace change");
+      const watcherCount = watchedPatterns.length;
+      workspaceFoldersListener?.({ added: [], removed: [] });
+      assert.ok(watchedPatterns.length > watcherCount, "Expected watchers to rebuild after a workspace-folder change");
+      assert.deepStrictEqual(tree.getCachedChildren(), [], "Workspace-folder changes must invalidate the mold cache");
+    } finally {
+      subscriptions.forEach((disposable) => disposable.dispose());
+      (
+        vscode.workspace as { createFileSystemWatcher: typeof vscode.workspace.createFileSystemWatcher }
+      ).createFileSystemWatcher = originalCreateWatcher;
+      (
+        vscode.workspace as { onDidChangeWorkspaceFolders: typeof vscode.workspace.onDidChangeWorkspaceFolders }
+      ).onDidChangeWorkspaceFolders = originalOnDidChangeWorkspaceFolders;
+      await config.update("scanPaths", previous, vscode.ConfigurationTarget.Workspace);
+      provider.refresh();
+    }
   });
 });

@@ -7,6 +7,7 @@ Open it from:
 - the command palette: `Fimod: Open Playground`
 - the editor or explorer context menu: **Fimod > Open Playground**
 - Registry Molds or Workspace Molds: right-click a mold and choose **Open Playground**
+- Mold Detail: choose **Open in Playground** to carry the displayed mold into the shared Playground
 
 ## 📥 Input Sources
 

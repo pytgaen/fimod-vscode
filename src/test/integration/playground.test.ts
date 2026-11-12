@@ -1,8 +1,25 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
 import { runPlayground } from "../../playgroundEngine.js";
+import { access } from "node:fs/promises";
 
 suite("runPlayground", () => {
+  test("runs an editor mold snapshot and removes its temporary file", async () => {
+    process.env.FAKE_FIMOD_ECHO_TRANSFORM = "1";
+    try {
+      const result = await runPlayground(
+        { input: "{}", mold: "/workspace/unsaved.py", inputFormat: "json" },
+        { sourcePath: "/workspace/unsaved.py", content: "def transform(data, **_): return data" },
+      );
+      assert.strictEqual(result.kind, "ok");
+      const temporaryMold = JSON.parse(result.output).__transform as string;
+      assert.ok(temporaryMold.endsWith("unsaved.py"));
+      assert.notStrictEqual(temporaryMold, "/workspace/unsaved.py");
+      await assert.rejects(access(temporaryMold), { code: "ENOENT" });
+    } finally {
+      delete process.env.FAKE_FIMOD_ECHO_TRANSFORM;
+    }
+  });
   suiteSetup(async () => {
     const ext = vscode.extensions.getExtension("pytgaen.fimod-vscode");
     assert.ok(ext, "Extension not found");

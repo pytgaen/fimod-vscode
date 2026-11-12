@@ -37,6 +37,14 @@ interface ScanRoot {
   label: string;
 }
 
+interface ScanGroup {
+  files: vscode.Uri[];
+}
+
+interface LocalMoldsTreeProviderOptions {
+  readFile?: (uri: vscode.Uri) => Promise<Uint8Array>;
+}
+
 const MAX_MOLDS = 500;
 const EXCLUDE_GLOB = "{**/node_modules/**,**/.venv/**,**/__pycache__/**,**/.git/**}";
 const EXCLUDED_DIRS = new Set(["node_modules", ".venv", "__pycache__", ".git"]);
@@ -156,8 +164,12 @@ export class LocalMoldsTreeProvider implements vscode.TreeDataProvider<LocalMold
   private _onDidChangeTreeData = new vscode.EventEmitter<LocalMoldNode | undefined>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
   private _cache: LocalMoldNode[] | undefined;
+  private _scanGeneration = 0;
+
+  constructor(private readonly options: LocalMoldsTreeProviderOptions = {}) {}
 
   refresh(): void {
+    this._scanGeneration += 1;
     this._cache = undefined;
     this._onDidChangeTreeData.fire(undefined);
   }
@@ -184,44 +196,83 @@ export class LocalMoldsTreeProvider implements vscode.TreeDataProvider<LocalMold
   async getChildren(): Promise<LocalMoldNode[]> {
     if (this._cache) return this._cache;
 
+    const scanGeneration = this._scanGeneration;
+
     const folders = vscode.workspace.workspaceFolders;
     const scanRoots = configuredScanRoots();
     if ((!folders || folders.length === 0) && scanRoots.length === 0) return [];
 
-    const files =
+    const groups: ScanGroup[] = [];
+    const workspaceFiles =
       folders && folders.length > 0 ? await vscode.workspace.findFiles("**/*.py", EXCLUDE_GLOB, MAX_MOLDS) : [];
-    const seen = new Set(files.map((uri) => uri.fsPath));
+    if (workspaceFiles.length > 0) {
+      groups.push({ files: workspaceFiles });
+    }
+
+    const seen = new Set(workspaceFiles.map((uri) => uri.fsPath));
 
     for (const root of scanRoots) {
-      const remaining = MAX_MOLDS - files.length;
-      if (remaining <= 0) {
-        break;
-      }
-      const scanned = await collectPythonFiles(root.uri, remaining);
+      const scanned = await collectPythonFiles(root.uri, MAX_MOLDS);
+      const rootFiles: vscode.Uri[] = [];
       for (const uri of scanned) {
         if (!seen.has(uri.fsPath)) {
           seen.add(uri.fsPath);
-          files.push(uri);
+          rootFiles.push(uri);
         }
+      }
+      if (rootFiles.length > 0) {
+        groups.push({ files: rootFiles });
       }
     }
 
-    const results = await Promise.all(
-      files.map(async (uri) => {
-        const bytes = await vscode.workspace.fs.readFile(uri);
-        const text = new TextDecoder().decode(bytes);
-        if (!isMoldContent(text)) return undefined;
+    const groupResults = await Promise.all(
+      groups.map(async (group) => {
+        const results = await Promise.all(
+          group.files.map(async (uri) => {
+            let bytes: Uint8Array;
+            try {
+              bytes = await (this.options.readFile ?? vscode.workspace.fs.readFile)(uri);
+            } catch {
+              return undefined;
+            }
+            const text = new TextDecoder().decode(bytes);
+            if (!isMoldContent(text)) return undefined;
 
-        const rel = relativePathFor(uri, scanRoots);
-        const name = uri.path.split("/").pop()!.replace(/\.py$/, "");
-        const description = extractDocstring(text) ?? "";
+            const rel = relativePathFor(uri, scanRoots);
+            const name = uri.path.split("/").pop()!.replace(/\.py$/, "");
+            const description = extractDocstring(text) ?? "";
 
-        return { name, uri, relativePath: rel, description } as LocalMoldNode;
+            return { name, uri, relativePath: rel, description } as LocalMoldNode;
+          }),
+        );
+        const nodes = results.filter((n): n is LocalMoldNode => n !== undefined);
+        nodes.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+        return nodes;
       }),
     );
 
-    const nodes = results.filter((n): n is LocalMoldNode => n !== undefined);
-    nodes.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+    const nodes: LocalMoldNode[] = [];
+    for (let index = 0; nodes.length < MAX_MOLDS; index += 1) {
+      let added = false;
+      for (const group of groupResults) {
+        const node = group[index];
+        if (node) {
+          nodes.push(node);
+          added = true;
+          if (nodes.length >= MAX_MOLDS) {
+            break;
+          }
+        }
+      }
+      if (!added) {
+        break;
+      }
+    }
+
+    if (scanGeneration !== this._scanGeneration) {
+      return this._cache ?? [];
+    }
+
     this._cache = nodes;
     return nodes;
   }
@@ -248,21 +299,47 @@ export function createLocalMoldsTree(ctx: vscode.ExtensionContext): LocalMoldsTr
   ctx.subscriptions.push(vscode.window.registerTreeDataProvider("fimod.localMolds", provider));
 
   // Auto-refresh when Python files change in the workspace (debounced)
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.py");
+  const watcherDisposables: vscode.Disposable[] = [];
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   const debouncedRefresh = () => {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => provider.refresh(), 400);
   };
-  watcher.onDidCreate(debouncedRefresh);
-  watcher.onDidChange(debouncedRefresh);
-  watcher.onDidDelete(debouncedRefresh);
-  ctx.subscriptions.push(watcher);
+  const rebuildWatchers = () => {
+    while (watcherDisposables.length > 0) {
+      watcherDisposables.pop()?.dispose();
+    }
+    const watchers = [
+      vscode.workspace.createFileSystemWatcher("**/*.py"),
+      ...configuredScanRoots().map((root) =>
+        vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root.uri.fsPath, "**/*.py")),
+      ),
+    ];
+    for (const watcher of watchers) {
+      watcher.onDidCreate(debouncedRefresh, undefined, watcherDisposables);
+      watcher.onDidChange(debouncedRefresh, undefined, watcherDisposables);
+      watcher.onDidDelete(debouncedRefresh, undefined, watcherDisposables);
+      watcherDisposables.push(watcher);
+    }
+  };
+  rebuildWatchers();
+  ctx.subscriptions.push({
+    dispose: () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+      watcherDisposables.splice(0).forEach((disposable) => disposable.dispose());
+    },
+  });
   ctx.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("fimod.mold.scanPaths")) {
+        rebuildWatchers();
         provider.refresh();
       }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      rebuildWatchers();
+      provider.refresh();
     }),
   );
 

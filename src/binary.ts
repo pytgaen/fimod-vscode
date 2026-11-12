@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
+import * as http from "node:http";
 import * as https from "node:https";
 import * as crypto from "node:crypto";
 import { execFile } from "node:child_process";
@@ -15,9 +16,11 @@ import {
   isVersionAtLeast,
   MIN_FIMOD_VERSION,
   parseFimodVersion,
+  requireSha256Checksum,
   stripV,
 } from "./util.js";
 import { refreshVersion } from "./statusBar.js";
+import { configuredBinaryDownloadLimits, configuredHttpOptions, type BinaryDownloadLimits } from "./httpSettings.js";
 
 const REPO = "pytgaen/fimod";
 const RELEASES_BASE = `https://github.com/${REPO}/releases`;
@@ -61,52 +64,146 @@ export function managedBinaryExists(ctx: vscode.ExtensionContext): boolean {
   }
 }
 
-function downloadToFile(
+export async function downloadToFile(
   url: string,
   dest: string,
+  limits: BinaryDownloadLimits,
+  progress?: vscode.Progress<{ message?: string; increment?: number }>,
+  redirects = 5,
+): Promise<void> {
+  const partPath = `${dest}.part`;
+  await fsp.rm(partPath, { force: true });
+  try {
+    await downloadResponseToFile(url, partPath, limits, progress, redirects);
+    await replaceDownloadedFile(partPath, dest);
+  } catch (error) {
+    await fsp.rm(partPath, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function replaceDownloadedFile(partPath: string, dest: string): Promise<void> {
+  const backupPath = `${dest}.backup-${process.pid}-${crypto.randomUUID()}`;
+  let hadDestination = false;
+  try {
+    await fsp.rename(dest, backupPath);
+    hadDestination = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+
+  try {
+    await fsp.rename(partPath, dest);
+  } catch (error) {
+    if (hadDestination) await fsp.rename(backupPath, dest).catch(() => {});
+    throw error;
+  }
+
+  if (hadDestination) await fsp.rm(backupPath, { force: true });
+}
+
+function downloadResponseToFile(
+  url: string,
+  partPath: string,
+  limits: BinaryDownloadLimits,
   progress?: vscode.Progress<{ message?: string; increment?: number }>,
   redirects = 5,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    https
-      .get(url, { headers: { "User-Agent": "fimod-vscode" } }, (res) => {
-        const status = res.statusCode ?? 0;
-        if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
-          const next = new URL(res.headers.location, url).toString();
-          res.resume();
-          downloadToFile(next, dest, progress, redirects - 1).then(resolve, reject);
+    const mod = url.startsWith("https") ? https : http;
+    let done = false;
+    let timeout: NodeJS.Timeout | undefined;
+    let response: http.IncomingMessage | undefined;
+    let file: fs.WriteStream | undefined;
+    const request = mod.get(url, { headers: { "User-Agent": "fimod-vscode" } }, (res) => {
+      response = res;
+      resetTimeout();
+      const status = res.statusCode ?? 0;
+      if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
+        const next = new URL(res.headers.location, url).toString();
+        done = true;
+        clearTimeoutHandle();
+        res.destroy();
+        downloadResponseToFile(next, partPath, limits, progress, redirects - 1).then(resolve, reject);
+        return;
+      }
+      if (status !== 200) {
+        res.resume();
+        fail(new Error(`HTTP ${status} for ${url}`));
+        return;
+      }
+
+      const total = Number(res.headers["content-length"] ?? 0);
+      if (Number.isFinite(total) && total > limits.maxBytes) {
+        fail(new Error(`Fimod download exceeded ${limits.maxBytes} bytes: ${url}`));
+        return;
+      }
+
+      let received = 0;
+      let lastPct = 0;
+      file = fs.createWriteStream(partPath);
+      res.on("data", (chunk: Buffer) => {
+        resetTimeout();
+        received += chunk.length;
+        if (received > limits.maxBytes) {
+          fail(new Error(`Fimod download exceeded ${limits.maxBytes} bytes: ${url}`));
           return;
         }
-        if (status !== 200) {
-          res.resume();
-          reject(new Error(`HTTP ${status} for ${url}`));
-          return;
-        }
-        const total = Number(res.headers["content-length"] ?? 0);
-        let received = 0;
-        let lastPct = 0;
-        const file = fs.createWriteStream(dest);
-        res.on("data", (chunk: Buffer) => {
-          received += chunk.length;
-          if (progress && total > 0) {
-            const pct = Math.floor((received / total) * 100);
-            if (pct > lastPct) {
-              progress.report({ message: `${pct}%`, increment: pct - lastPct });
-              lastPct = pct;
-            }
+        if (progress && total > 0) {
+          const pct = Math.floor((received / total) * 100);
+          if (pct > lastPct) {
+            progress.report({ message: `${pct}%`, increment: pct - lastPct });
+            lastPct = pct;
           }
-        });
-        res.pipe(file);
-        file.on("finish", () => file.close(() => resolve()));
-        file.on("error", reject);
-      })
-      .on("error", reject);
+        }
+      });
+      res.on("aborted", () => fail(new Error(`Fimod download aborted: ${url}`)));
+      res.on("error", fail);
+      res.on("end", clearTimeoutHandle);
+      res.pipe(file);
+      file.on("error", fail);
+      file.on("close", () => {
+        if (done) return;
+        done = true;
+        clearTimeoutHandle();
+        resolve();
+      });
+    });
+
+    const clearTimeoutHandle = () => {
+      if (timeout) clearTimeout(timeout);
+      timeout = undefined;
+    };
+    const fail = (error: Error) => {
+      if (done) return;
+      done = true;
+      clearTimeoutHandle();
+      response?.destroy();
+      request.destroy();
+      if (file && !file.closed) {
+        file.once("close", () => reject(error));
+        file.destroy();
+      } else {
+        reject(error);
+      }
+    };
+    const resetTimeout = () => {
+      clearTimeoutHandle();
+      timeout = setTimeout(
+        () => fail(new Error(`Fimod download timed out after ${limits.timeoutMs} ms: ${url}`)),
+        limits.timeoutMs,
+      );
+      timeout.unref();
+    };
+
+    request.on("error", fail);
+    resetTimeout();
   });
 }
 
 export async function resolveLatestVersion(): Promise<string> {
   // Try the redirect-based VERSION file (no rate limit, mirrors install.sh)
-  const r = await httpGet(`${RELEASES_BASE}/latest/download/VERSION`);
+  const r = await httpGet(`${RELEASES_BASE}/latest/download/VERSION`, configuredHttpOptions());
   if (r.status === 200) {
     const v = r.body.toString("utf-8").trim();
     if (v) {
@@ -205,36 +302,18 @@ export async function downloadBinary(ctx: vscode.ExtensionContext, version?: str
       try {
         const archivePath = path.join(tmpDir, asset);
 
-        progress.report({ message: `downloading ${asset}` });
-        await downloadToFile(url, archivePath, progress);
+        progress.report({ message: `verifying ${sumsName}` });
+        const sumsRes = await httpGet(sumsUrl, configuredHttpOptions());
+        const expected = requireSha256Checksum(sumsRes.status, sumsRes.body.toString("utf-8"), asset, sumsName);
 
-        // SHA256 verification (warn-only if sums file missing, like install.sh)
-        try {
-          const sumsRes = await httpGet(sumsUrl);
-          if (sumsRes.status === 200) {
-            const line = sumsRes.body
-              .toString("utf-8")
-              .split("\n")
-              .find((l) => l.includes(asset));
-            if (line) {
-              const expected = line.trim().split(/\s+/)[0];
-              const actual = await sha256File(archivePath);
-              if (actual !== expected) {
-                throw new Error(`SHA256 mismatch (expected ${expected}, got ${actual})`);
-              }
-              out.appendLine(`[binary] sha256 verified`);
-            } else {
-              out.appendLine(`[binary] warning: asset not in sums file, skipping verification`);
-            }
-          } else {
-            out.appendLine(`[binary] warning: sums file unavailable (HTTP ${sumsRes.status})`);
-          }
-        } catch (e) {
-          if (e instanceof Error && e.message.startsWith("SHA256 mismatch")) {
-            throw e;
-          }
-          out.appendLine(`[binary] warning: sha256 check skipped (${e})`);
+        progress.report({ message: `downloading ${asset}` });
+        await downloadToFile(url, archivePath, configuredBinaryDownloadLimits(), progress);
+
+        const actual = await sha256File(archivePath);
+        if (actual !== expected) {
+          throw new Error(`SHA256 mismatch (expected ${expected}, got ${actual})`);
         }
+        out.appendLine(`[binary] sha256 verified`);
 
         progress.report({ message: "extracting..." });
         if (target.ext === "tar.gz") {

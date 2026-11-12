@@ -27,6 +27,12 @@ export interface FimodResult {
   stderr: string;
   exitCode: number;
   messages: FimodMessage[];
+  cancelled?: boolean;
+  processError?: string;
+}
+
+export interface FimodRunOptions {
+  signal?: AbortSignal;
 }
 
 let outputChannel: vscode.OutputChannel | undefined;
@@ -102,12 +108,18 @@ function versionGuardError(rawVersion: string | null): FimodResult {
   };
 }
 
-async function checkMinimumVersion(bin: string): Promise<FimodResult | undefined> {
+function cancelledFimodResult(stdout = "", stderr = ""): FimodResult {
+  return { stdout, stderr, exitCode: 130, messages: parseStderr(stderr), cancelled: true };
+}
+
+async function checkMinimumVersion(bin: string, signal?: AbortSignal): Promise<FimodResult | undefined> {
+  if (signal?.aborted) return cancelledFimodResult();
   if (versionGuardCache?.bin === bin) {
     return versionGuardCache.result;
   }
 
-  const versionResult = await execFimod(["--version"], undefined, { skipVersionGuard: true });
+  const versionResult = await execFimod(["--version"], undefined, { signal, skipVersionGuard: true });
+  if (versionResult.cancelled) return versionResult;
   if (versionResult.exitCode !== 0) {
     versionGuardCache = { bin, result: versionResult };
     return versionResult;
@@ -127,15 +139,17 @@ async function checkMinimumVersion(bin: string): Promise<FimodResult | undefined
 async function execFimod(
   args: string[],
   stdin?: string,
-  options: { skipVersionGuard?: boolean } = {},
+  options: FimodRunOptions & { skipVersionGuard?: boolean } = {},
 ): Promise<FimodResult> {
+  if (options.signal?.aborted) return cancelledFimodResult();
   const bin = getFimodBinaryPath();
   if (!options.skipVersionGuard && !isVersionCommand(args)) {
-    const guardError = await checkMinimumVersion(bin);
+    const guardError = await checkMinimumVersion(bin, options.signal);
     if (guardError) {
       return guardError;
     }
   }
+  if (options.signal?.aborted) return cancelledFimodResult();
 
   const ch = getOutputChannel();
   ch.appendLine(`> ${bin} ${args.join(" ")}`);
@@ -143,36 +157,51 @@ async function execFimod(
     ch.appendLine(`  stdin: ${stdin.length} chars`);
   }
   return new Promise((resolve) => {
-    const proc = execFile(bin, args, { maxBuffer: 24 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const exitCode = error
-        ? typeof (error as ExecFileException).code === "number"
-          ? ((error as ExecFileException).code as number)
-          : 1
-        : 0;
-      ch.appendLine(`  exit: ${exitCode} | stdout: ${stdout?.length ?? 0} chars`);
-      resolve({
-        stdout: stdout ?? "",
-        stderr: stderr ?? "",
-        exitCode,
-        messages: parseStderr(stderr ?? ""),
-      });
-    });
+    const proc = execFile(
+      bin,
+      args,
+      { maxBuffer: 24 * 1024 * 1024, signal: options.signal },
+      (error, stdout, stderr) => {
+        const cancelled = Boolean(options.signal?.aborted || error?.name === "AbortError");
+        const exitCode = cancelled
+          ? 130
+          : error
+            ? typeof (error as ExecFileException).code === "number"
+              ? ((error as ExecFileException).code as number)
+              : 1
+            : 0;
+        ch.appendLine(`  exit: ${exitCode}${cancelled ? " (cancelled)" : ""} | stdout: ${stdout?.length ?? 0} chars`);
+        const processError = !cancelled && error && typeof error.code !== "number" ? error.message : undefined;
+        if (processError) ch.appendLine(`  process error: ${processError}`);
+        resolve({
+          stdout: stdout ?? "",
+          stderr: stderr ?? "",
+          exitCode,
+          messages: parseStderr(stderr ?? ""),
+          ...(cancelled ? { cancelled: true } : {}),
+          ...(processError ? { processError } : {}),
+        });
+      },
+    );
     if (stdin !== undefined && proc.stdin) {
+      proc.stdin.on("error", (error: NodeJS.ErrnoException) => {
+        if (!options.signal?.aborted) ch.appendLine(`  stdin error: ${error.message}`);
+      });
       proc.stdin.write(stdin);
       proc.stdin.end();
     }
   });
 }
 
-export async function runFimod(args: string[], stdin?: string): Promise<FimodResult> {
+export async function runFimod(args: string[], stdin?: string, options: FimodRunOptions = {}): Promise<FimodResult> {
   return await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Fimod" }, () =>
-    execFimod(args, stdin),
+    execFimod(args, stdin, options),
   );
 }
 
 /** Run without progress indicator (for internal/background calls like --version, mold list). */
-export function runFimodQuiet(args: string[], stdin?: string): Promise<FimodResult> {
-  return execFimod(args, stdin);
+export function runFimodQuiet(args: string[], stdin?: string, options: FimodRunOptions = {}): Promise<FimodResult> {
+  return execFimod(args, stdin, options);
 }
 
 export async function getVersion(): Promise<string | null> {
@@ -208,6 +237,7 @@ function truncateSummary(text: string): string {
 }
 
 export function extractErrorSummary(result: FimodResult): string {
+  if (result.processError) return truncateSummary(result.processError);
   const tagged = result.messages.filter((m) => m.level === "error" || m.level === "fail").map((m) => m.text);
   if (tagged.length > 0) return truncateSummary(tagged.join(" / "));
   const firstLine = result.stderr.split("\n").find((l) => l.trim());
@@ -217,6 +247,7 @@ export function extractErrorSummary(result: FimodResult): string {
 
 export function extractErrorDetails(result: FimodResult): string {
   const stderr = result.stderr.trim();
+  if (result.processError) return [result.processError, stderr].filter(Boolean).join("\n\n");
   if (stderr) {
     return stderr;
   }
@@ -277,7 +308,7 @@ export async function listMolds(): Promise<MoldItem[]> {
   }
 
   const result = await runFimodQuiet(["mold", "list", "--output-format", "json"]);
-  if (result.exitCode !== 0) {
+  if (handleFimodError(result, "Failed to list molds")) {
     return [];
   }
 

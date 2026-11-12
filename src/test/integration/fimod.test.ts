@@ -8,6 +8,10 @@ import {
   extractErrorDetails,
   extractErrorSummary,
   formatFimodErrorMessage,
+  invalidateFimodVersionGuard,
+  runFimod,
+  runFimodQuiet,
+  getOutputChannel,
 } from "../../fimod.js";
 import type { FimodResult } from "../../fimod.js";
 
@@ -85,6 +89,27 @@ suite("listMolds", () => {
   });
 });
 
+suite("runFimod cancellation", () => {
+  test("terminates an aborted fimod process", async () => {
+    invalidateFimodVersionGuard();
+    const warmup = await runFimod(["shape"], JSON.stringify({ value: "warmup" }));
+    assert.strictEqual(warmup.exitCode, 0);
+
+    const controller = new AbortController();
+    const started = Date.now();
+    const pending = runFimod(["shape"], JSON.stringify({ __delay_ms: 5_000 }), {
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    controller.abort();
+
+    const result = await pending;
+    assert.strictEqual(result.cancelled, true);
+    assert.strictEqual(result.exitCode, 130);
+    assert.ok(Date.now() - started < 2_000, "The aborted fimod process should not wait for its normal completion");
+  });
+});
+
 suite("handleFimodError", () => {
   const okResult: FimodResult = { stdout: "ok", stderr: "", exitCode: 0, messages: [] };
   const errResult: FimodResult = {
@@ -104,6 +129,56 @@ suite("handleFimodError", () => {
 });
 
 suite("fimod error formatting", () => {
+  test("preserves system errors separately from CLI stderr", async () => {
+    const config = vscode.workspace.getConfiguration("fimod");
+    const previous = config.inspect<string>("binaryPath")?.workspaceValue;
+    try {
+      await config.update("binaryPath", "/nonexistent/fimod-test-binary", vscode.ConfigurationTarget.Workspace);
+      const result = await runFimodQuiet(["--version"]);
+      assert.strictEqual(result.stderr, "");
+      assert.match(result.processError ?? "", /ENOENT/);
+      assert.match(extractErrorSummary(result), /ENOENT/);
+      assert.match(extractErrorDetails(result), /ENOENT/);
+    } finally {
+      await config.update("binaryPath", previous, vscode.ConfigurationTarget.Workspace);
+      invalidateFimodVersionGuard();
+    }
+  });
+
+  test("includes both a process error and CLI diagnostics in details", () => {
+    const result: FimodResult = {
+      stdout: "",
+      stderr: "CLI diagnostic",
+      exitCode: 1,
+      messages: [],
+      processError: "stdout maxBuffer exceeded",
+    };
+    assert.strictEqual(extractErrorSummary(result), "stdout maxBuffer exceeded");
+    assert.strictEqual(extractErrorDetails(result), "stdout maxBuffer exceeded\n\nCLI diagnostic");
+  });
+
+  test("logs registry listing failures instead of silently showing an empty tree", async () => {
+    const { listSources, listMoldsForSource, invalidateRegistryCache } = await import("../../registry.js");
+    const channel = getOutputChannel();
+    const appendLine = channel.appendLine;
+    const lines: string[] = [];
+    channel.appendLine = (line) => {
+      lines.push(line);
+      appendLine.call(channel, line);
+    };
+    process.env.FAKE_FIMOD_MODE = "error";
+    invalidateRegistryCache();
+    try {
+      assert.deepStrictEqual(await listSources(), []);
+      assert.ok(lines.some((line) => line.includes("unknown command: registry")));
+      assert.deepStrictEqual(await listMoldsForSource("test-source"), []);
+      assert.ok(lines.some((line) => line.includes("something went wrong")));
+    } finally {
+      channel.appendLine = appendLine;
+      delete process.env.FAKE_FIMOD_MODE;
+      invalidateRegistryCache();
+    }
+  });
   const errResult: FimodResult = {
     stdout: "",
     stderr:

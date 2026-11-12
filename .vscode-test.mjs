@@ -9,7 +9,7 @@ export default defineConfig([
     label: "integration",
     files: "out/test/integration/**/*.test.js",
     extensionDevelopmentPath: __dirname,
-    workspaceFolder: path.join(__dirname, "tests-data/test-workspace"),
+    workspaceFolder: path.join(__dirname, "tests/fixtures/workspace"),
     version: "stable",
     launchArgs: [
       "--no-sandbox",

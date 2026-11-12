@@ -19,6 +19,15 @@ This extension wraps the [fimod](https://github.com/pytgaen/fimod) CLI, giving y
 
 ## ✨ Features
 
+### 🧭 Choose The Right Workflow
+
+| Goal                                                   | Use            |
+| ------------------------------------------------------ | -------------- |
+| Apply one transformation to a file or editor selection | **Shape**      |
+| Experiment without modifying the source                | **Playground** |
+
+Mold Detail is for reading documentation and source code. Its **Open in Playground** action starts the same Playground with that mold already selected, rather than exposing a separate Try It workflow.
+
 ### ✨ Shape Command
 
 One command to transform any data file: select a mold or type a Python expression, preview the diff, apply.
@@ -66,7 +75,7 @@ Click any mold in the tree views to open a detail panel:
 
 - Documentation (README fetched from local path or GitHub URL)
 - Full source code
-- Mini playground — paste any input (JSON, YAML, CSV, text...), pick format, run, see output
+- **Open in Playground** with the displayed mold already selected
 
 ### 🧪 Playground
 
@@ -82,13 +91,10 @@ Triggers:
 
 - Editor or explorer context menu → Fimod → Open Playground
 - Registry Molds / Workspace Molds tree → right-click a mold → Open Playground
+- Mold Detail → Open in Playground
 - Command palette → `Fimod: Open Playground`
 
 Playground is read-only — use **Shape** to apply a transformation back to a file.
-
-### 🔧 Status Bar
-
-Displays `fimod X.Y.Z` in the status bar when the binary is detected, so you always know which version is active.
 
 ## 📦 Installation
 

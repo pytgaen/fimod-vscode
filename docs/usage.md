@@ -77,6 +77,22 @@ The extension passes `--debug` to the `fimod shape` subcommand. This is useful w
 - `fimod.shape.formatDetection`: use `"auto"` or `"manual"`.
 - `fimod.shape.historySize`: number of recent choices shown in the picker.
 
+## 🛠️ Advanced Limits
+
+These safety limits normally do not need to be changed:
+
+```json
+{
+  "fimod.http.timeoutMs": 30000,
+  "fimod.http.maxResponseBytes": 10485760,
+  "fimod.binary.maxDownloadBytes": 268435456
+}
+```
+
+- `fimod.http.timeoutMs`: maximum network inactivity while connecting or receiving HTTP data.
+- `fimod.http.maxResponseBytes`: maximum buffered HTTP response size for metadata, catalogs, and checksums.
+- `fimod.binary.maxDownloadBytes`: maximum managed fimod archive size streamed to disk.
+
 ## 🧪 Related Guides
 
 - [Playground guide](playground.md)

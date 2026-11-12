@@ -1,4 +1,5 @@
 import { runFimod, runFimodQuiet, handleFimodError } from "./fimod.js";
+import { configuredHttpOptions } from "./httpSettings.js";
 import { createTTLCache, httpGet, safeJsonParse } from "./util.js";
 
 // --- Interfaces ---
@@ -48,7 +49,7 @@ export async function listSources(): Promise<RegistrySource[]> {
   }
 
   const result = await runFimodQuiet(["registry", "list", "--output-format", "json"]);
-  if (result.exitCode !== 0) {
+  if (handleFimodError(result, "Failed to list registry sources")) {
     return [];
   }
 
@@ -65,7 +66,7 @@ export async function listMoldsForSource(sourceName: string): Promise<RegistryMo
   }
 
   const result = await runFimodQuiet(["mold", "list", "--output-format", "json", sourceName]);
-  if (result.exitCode !== 0) {
+  if (handleFimodError(result, `Failed to list molds for source "${sourceName}"`)) {
     return [];
   }
 
@@ -76,9 +77,12 @@ export async function listMoldsForSource(sourceName: string): Promise<RegistryMo
 
 // --- Mold detail (JSON) ---
 
-export async function showMold(name: string): Promise<MoldDetail | undefined> {
-  const result = await runFimodQuiet(["mold", "show", name, "--output-format", "json"]);
-  if (result.exitCode !== 0) {
+export async function showMold(name: string, registry?: string): Promise<MoldDetail | undefined> {
+  const args = ["mold", "show", name];
+  if (registry) args.push("--registry", registry);
+  args.push("--output-format", "json");
+  const result = await runFimodQuiet(args);
+  if (handleFimodError(result, `Failed to load mold "${name}"`)) {
     return undefined;
   }
 
@@ -155,7 +159,7 @@ export async function fetchReadme(readmePath: string): Promise<string | undefine
   }
 
   try {
-    const res = await httpGet(url);
+    const res = await httpGet(url, configuredHttpOptions());
     return res.status === 200 ? res.body.toString("utf-8") : undefined;
   } catch {
     return undefined;

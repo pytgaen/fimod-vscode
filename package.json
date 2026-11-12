@@ -2,7 +2,7 @@
   "name": "fimod-vscode",
   "displayName": "Fimod",
   "description": "VS Code extension for fimod — transform structured data with Python mold scripts",
-  "version": "0.2.0",
+  "version": "0.3.0-beta.1",
   "publisher": "pytgaen",
   "license": "Apache-2.0",
   "icon": "assets/icon.png",
@@ -74,89 +74,114 @@
     "commands": [
       {
         "command": "fimod.shape",
-        "title": "Fimod: Shape"
+        "title": "Shape",
+        "category": "Fimod"
       },
       {
         "command": "fimod.shapeNew",
-        "title": "Fimod: Shape New"
+        "title": "Shape New",
+        "category": "Fimod"
       },
       {
         "command": "fimod.shapeWizard",
-        "title": "Fimod: Shape Wizard"
+        "title": "Shape Wizard",
+        "category": "Fimod"
       },
       {
         "command": "fimod.downloadBinary",
-        "title": "Fimod: Download / Update Binary"
+        "title": "Download / Update Binary",
+        "category": "Fimod"
       },
       {
         "command": "fimod.registryRefresh",
-        "title": "Fimod: Refresh Registry",
+        "title": "Refresh Registry",
+        "category": "Fimod",
         "icon": "$(refresh)"
       },
       {
         "command": "fimod.registryAddSource",
-        "title": "Fimod: Add Source",
+        "title": "Add Source…",
+        "category": "Fimod",
         "icon": "$(add)"
       },
       {
         "command": "fimod.registryRemoveSource",
-        "title": "Fimod: Remove Source",
+        "title": "Remove Source…",
+        "category": "Fimod",
         "icon": "$(trash)"
       },
       {
         "command": "fimod.registrySetPriority",
-        "title": "Fimod: Set Source Priority"
+        "title": "Set Source Priority…",
+        "category": "Fimod"
       },
       {
         "command": "fimod.registryBuildCatalog",
-        "title": "Fimod: Build Catalog"
+        "title": "Build Catalog",
+        "category": "Fimod"
       },
       {
         "command": "fimod.registrySetup",
-        "title": "Fimod: Registry Setup",
+        "title": "Set Up Registry",
+        "category": "Fimod",
         "icon": "$(gear)"
       },
       {
         "command": "fimod.registryShowSource",
-        "title": "Fimod: Show Source Details"
+        "title": "Show Source Details",
+        "category": "Fimod"
       },
       {
         "command": "fimod.localMoldsRefresh",
-        "title": "Fimod: Refresh Workspace Molds",
+        "title": "Refresh Workspace Molds",
+        "category": "Fimod",
         "icon": "$(refresh)"
       },
       {
         "command": "fimod.moldOpen",
-        "title": "Fimod: Open Mold",
+        "title": "Open Mold",
+        "category": "Fimod",
         "icon": "$(go-to-file)"
       },
       {
         "command": "fimod.moldRun",
-        "title": "Fimod: Run Mold",
+        "title": "Run Mold…",
+        "category": "Fimod",
         "icon": "$(play)"
       },
       {
         "command": "fimod.moldTest",
-        "title": "Fimod: Test Mold",
+        "title": "Test Mold",
+        "category": "Fimod",
         "icon": "$(beaker)"
       },
       {
         "command": "fimod.moldShowDetail",
-        "title": "Fimod: Show Mold Detail",
+        "title": "Show Mold Detail",
+        "category": "Fimod",
         "icon": "$(info)"
       },
       {
         "command": "fimod.playground",
-        "title": "Fimod: Open Playground",
+        "title": "Open Playground",
+        "category": "Fimod",
         "icon": "$(beaker)"
       },
       {
+        "command": "fimod.claymation.open",
+        "title": "Open Claymation",
+        "category": "Fimod",
+        "icon": "$(layout)"
+      },
+      {
         "command": "fimod.moldSetTestsDir",
-        "title": "Fimod: Override Tests Directory…"
+        "title": "Override Tests Directory…",
+        "category": "Fimod"
       },
       {
         "command": "fimod.localMoldsSettings",
-        "title": "Fimod: Workspace Molds Settings",
+        "title": "Configure Workspace Molds",
+        "category": "Fimod",
         "icon": "$(gear)"
       }
     ],
@@ -187,6 +212,42 @@
         {
           "command": "fimod.shapeWizard",
           "when": "false"
+        },
+        {
+          "command": "fimod.registryRemoveSource",
+          "when": "false"
+        },
+        {
+          "command": "fimod.registrySetPriority",
+          "when": "false"
+        },
+        {
+          "command": "fimod.registryShowSource",
+          "when": "false"
+        },
+        {
+          "command": "fimod.moldOpen",
+          "when": "false"
+        },
+        {
+          "command": "fimod.moldRun",
+          "when": "false"
+        },
+        {
+          "command": "fimod.moldTest",
+          "when": "false"
+        },
+        {
+          "command": "fimod.moldShowDetail",
+          "when": "false"
+        },
+        {
+          "command": "fimod.moldSetTestsDir",
+          "when": "false"
+        },
+        {
+          "command": "fimod.claymation.open",
+          "when": "config.fimod.claymation.enabled"
         }
       ],
       "editor/context": [
@@ -201,12 +262,16 @@
         },
         {
           "command": "fimod.playground"
+        },
+        {
+          "command": "fimod.claymation.open",
+          "when": "config.fimod.claymation.enabled && resourceExtname == .toml"
         }
       ],
       "explorer/context": [
         {
           "submenu": "fimod.explorerSubmenu",
-          "when": "resourceScheme == file",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "navigation@90"
         }
       ],
@@ -216,157 +281,214 @@
         },
         {
           "command": "fimod.playground"
+        },
+        {
+          "command": "fimod.claymation.open",
+          "when": "config.fimod.claymation.enabled && resourceExtname == .toml"
         }
       ],
       "view/title": [
         {
           "command": "fimod.registryRefresh",
           "when": "view == fimod.registryExplorer",
-          "group": "navigation"
+          "group": "navigation@1"
         },
         {
           "command": "fimod.registryAddSource",
           "when": "view == fimod.registryExplorer",
-          "group": "navigation"
-        },
-        {
-          "command": "fimod.registrySetup",
-          "when": "view == fimod.registryExplorer",
-          "group": "navigation"
+          "group": "navigation@2"
         },
         {
           "command": "fimod.localMoldsRefresh",
           "when": "view == fimod.localMolds",
-          "group": "navigation"
+          "group": "navigation@1"
         },
         {
           "command": "fimod.localMoldsSettings",
           "when": "view == fimod.localMolds",
-          "group": "navigation"
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
         {
           "command": "fimod.registryRemoveSource",
           "when": "view == fimod.registryExplorer && viewItem == registrySource",
-          "group": "inline"
+          "group": "9_danger@1"
         },
         {
           "command": "fimod.registrySetPriority",
           "when": "view == fimod.registryExplorer && viewItem == registrySource",
-          "group": "1_actions"
+          "group": "1_actions@1"
         },
         {
           "command": "fimod.registryBuildCatalog",
           "when": "view == fimod.registryExplorer && viewItem == registrySource",
-          "group": "2_build"
+          "group": "1_actions@2"
         },
         {
           "command": "fimod.registryShowSource",
           "when": "view == fimod.registryExplorer && viewItem == registrySource",
-          "group": "3_info"
+          "group": "2_info@1"
         },
         {
           "command": "fimod.playground",
           "when": "view == fimod.registryExplorer && viewItem == registryMold",
-          "group": "1_actions"
-        },
-        {
-          "command": "fimod.moldShowDetail",
-          "when": "view == fimod.registryExplorer && viewItem == registryMold",
-          "group": "1_actions"
+          "group": "1_actions@1"
         },
         {
           "command": "fimod.moldOpen",
           "when": "view == fimod.localMolds && viewItem == localMold",
-          "group": "inline"
+          "group": "inline@1"
         },
         {
           "command": "fimod.moldRun",
           "when": "view == fimod.localMolds && viewItem == localMold",
-          "group": "inline"
-        },
-        {
-          "command": "fimod.moldShowDetail",
-          "when": "view == fimod.localMolds && viewItem == localMold",
-          "group": "1_actions"
+          "group": "inline@2"
         },
         {
           "command": "fimod.moldTest",
           "when": "view == fimod.localMolds && viewItem == localMold",
-          "group": "1_actions"
+          "group": "1_actions@2"
         },
         {
           "command": "fimod.playground",
           "when": "view == fimod.localMolds && viewItem == localMold",
-          "group": "1_actions"
+          "group": "1_actions@1"
         },
         {
           "command": "fimod.moldSetTestsDir",
           "when": "view == fimod.localMolds && viewItem == localMold",
-          "group": "1_actions"
+          "group": "2_config@1"
         }
       ]
     },
-    "configuration": {
-      "title": "Fimod",
-      "properties": {
-        "fimod.binaryPath": {
-          "type": "string",
-          "default": "",
-          "description": "Override path to the fimod binary. If empty, searches PATH."
-        },
-        "fimod.shape.debug": {
-          "type": "boolean",
-          "default": false,
-          "description": "Pass --debug to fimod shape when running Fimod: Shape."
-        },
-        "fimod.shape.preview": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show diff preview before applying shape transformations."
-        },
-        "fimod.shape.historySize": {
-          "type": "integer",
-          "default": 3,
-          "minimum": 0,
-          "maximum": 10,
-          "description": "Number of recent molds/expressions shown at the top of the quick pick."
-        },
-        "fimod.shape.formatDetection": {
-          "type": "string",
-          "default": "auto",
-          "enum": [
-            "auto",
-            "manual"
-          ],
-          "description": "Format detection mode. 'auto' detects from file language/content, 'manual' prompts for input/output formats."
-        },
-        "fimod.registry.autoRefresh": {
-          "type": "boolean",
-          "default": true,
-          "description": "Automatically refresh registry tree on activation."
-        },
-        "fimod.mold.scanPaths": {
-          "type": "array",
-          "items": {
-            "type": "string"
+    "configuration": [
+      {
+        "title": "Fimod: General",
+        "properties": {
+          "fimod.binaryPath": {
+            "type": "string",
+            "default": "",
+            "description": "Override path to the fimod binary. If empty, searches PATH."
           },
-          "default": [],
-          "description": "Additional directories to scan for workspace molds."
-        },
-        "fimod.mold.testsDirPattern": {
-          "type": "string",
-          "default": "${workspaceFolder}/tests-molds/${moldName}",
-          "description": "Pattern for the tests directory used by 'fimod mold test'. Placeholders: ${workspaceFolder}, ${moldDir}, ${moldName}. Per-mold overrides (set via the Workspace Molds context menu) take precedence."
-        },
-        "fimod.binary.autoCheckUpdates": {
-          "type": "boolean",
-          "default": true,
-          "description": "Check for fimod binary updates on startup (managed installs only, at most once per 24 hours)."
+          "fimod.binary.autoCheckUpdates": {
+            "type": "boolean",
+            "default": true,
+            "description": "Check for fimod binary updates on startup (managed installs only, at most once per 24 hours)."
+          }
         }
+      },
+      {
+        "title": "Fimod: Shape",
+        "properties": {
+          "fimod.shape.debug": {
+            "type": "boolean",
+            "default": false,
+            "description": "Pass --debug to fimod shape when running Fimod: Shape."
+          },
+          "fimod.shape.preview": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show diff preview before applying shape transformations."
+          },
+          "fimod.shape.historySize": {
+            "type": "integer",
+            "default": 3,
+            "minimum": 0,
+            "maximum": 10,
+            "description": "Number of recent molds/expressions shown at the top of the quick pick."
+          },
+          "fimod.shape.formatDetection": {
+            "type": "string",
+            "default": "auto",
+            "enum": [
+              "auto",
+              "manual"
+            ],
+            "description": "Format detection mode. 'auto' detects from file language/content, 'manual' prompts for input/output formats."
+          }
+        }
+      },
+      {
+        "title": "Fimod: Molds",
+        "properties": {
+          "fimod.registry.autoRefresh": {
+            "type": "boolean",
+            "default": true,
+            "description": "Automatically refresh registry tree on activation."
+          },
+          "fimod.mold.scanPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "Additional directories to scan for workspace molds."
+          },
+          "fimod.mold.testsDirPattern": {
+            "type": "string",
+            "default": "${workspaceFolder}/tests-molds/${moldName}",
+            "description": "Pattern for the tests directory used by 'fimod mold test'. Placeholders: ${workspaceFolder}, ${moldDir}, ${moldName}. Per-mold overrides (set via the Workspace Molds context menu) take precedence."
+          }
+        }
+      },
+      {
+        "title": "Fimod: Advanced",
+        "properties": {
+          "fimod.http.timeoutMs": {
+            "type": "integer",
+            "default": 30000,
+            "minimum": 1000,
+            "maximum": 600000,
+            "description": "Maximum network inactivity in milliseconds while connecting or receiving an HTTP response."
+          },
+          "fimod.http.maxResponseBytes": {
+            "type": "integer",
+            "default": 10485760,
+            "minimum": 65536,
+            "maximum": 268435456,
+            "description": "Maximum size in bytes for HTTP responses loaded into Extension Host memory, such as registry metadata and checksums."
+          },
+          "fimod.binary.maxDownloadBytes": {
+            "type": "integer",
+            "default": 268435456,
+            "minimum": 1048576,
+            "maximum": 2147483648,
+            "description": "Maximum size in bytes for a managed fimod binary archive downloaded to disk."
+          }
+        },
+        "order": 100
+      },
+      {
+        "title": "Fimod: Experimental",
+        "properties": {
+          "fimod.claymation.enabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Enable the internal Claymation prototype in Fimod menus and the Command Palette."
+          },
+          "fimod.claymation.allowShell": {
+            "type": "boolean",
+            "default": true,
+            "description": "Allow Claymation shell commands in trusted workspaces. Each command still requires confirmation before first execution per session."
+          },
+          "fimod.claymation.commandTimeoutMs": {
+            "type": "integer",
+            "default": 30000,
+            "minimum": 1000,
+            "description": "Timeout in milliseconds for Claymation shell command variables and command panes."
+          },
+          "fimod.claymation.maxPreviewBytes": {
+            "type": "integer",
+            "default": 1048576,
+            "minimum": 1024,
+            "maximum": 67108864,
+            "description": "Maximum bytes loaded across Claymation file preview panes per run. No individual preview file can exceed this value."
+          }
+        },
+        "order": 200
       }
-    }
+    ]
   },
   "scripts": {
     "compile": "node esbuild.mjs",
@@ -375,8 +497,9 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "package": "npm run compile -- --production && npx @vscode/vsce package --no-dependencies",
-    "changelog": "node scripts/changelog.mjs",
+    "package": "npm run compile -- --production && npx @vscode/vsce package --no-dependencies && npm run verify:vsix",
+    "verify:release-version": "node scripts/verify-release-version.mjs",
+    "verify:vsix": "node scripts/verify-vsix-contents.mjs",
     "compile:test": "tsc -p tsconfig.test.json",
     "test:unit": "mocha --ui tdd 'out/test/unit/**/*.test.js'",
     "pretest": "npm run compile && npm run compile:test && node scripts/prepare-test-workspace.mjs",
@@ -402,8 +525,9 @@
     "@types/yauzl": "^2.10.3",
     "@vscode/codicons": "^0.0.45",
     "highlight.js": "^11.11.1",
-    "markdown-it": "^14.1.1",
-    "tar": "^7.5.15",
+    "markdown-it": "^14.3.0",
+    "smol-toml": "^1.7.1",
+    "tar": "^7.5.22",
     "yauzl": "^3.3.1"
   },
   "overrides": {
