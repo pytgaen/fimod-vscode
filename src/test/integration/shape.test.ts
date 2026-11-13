@@ -2,7 +2,7 @@ import * as assert from "node:assert";
 import * as vscode from "vscode";
 import * as os from "node:os";
 import * as path from "node:path";
-import { mkdtemp, access, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, access, readFile, rm, writeFile } from "node:fs/promises";
 import { shape } from "../../shape.js";
 import type { FimodExtensionApi } from "../../extension.js";
 
@@ -340,4 +340,50 @@ suite("Shape selection indentation", () => {
       }
     });
   }
+});
+
+suite("Shape output size", () => {
+  suiteSetup(async () => {
+    await vscode.extensions.getExtension("pytgaen.fimod-vscode")!.activate();
+  });
+
+  teardown(() => {
+    delete process.env.FAKE_FIMOD_OUTPUT_BYTES;
+    delete process.env.FAKE_FIMOD_CALL_LOG;
+  });
+
+  test("an output larger than the stdout buffer still reaches the document", async () => {
+    const size = 25 * 1024 * 1024;
+    process.env.FAKE_FIMOD_OUTPUT_BYTES = String(size);
+    const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
+    await vscode.window.showTextDocument(doc);
+    try {
+      await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false, moldArgs: [] });
+      assert.strictEqual(doc.getText().length, size);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
+  });
+
+  test("the temporary output file is removed", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "fimod-shape-log-"));
+    const log = path.join(dir, "calls.log");
+    process.env.FAKE_FIMOD_CALL_LOG = log;
+    const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
+    await vscode.window.showTextDocument(doc);
+    try {
+      await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false, moldArgs: [] });
+      const calls = (await readFile(log, "utf8"))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string[]);
+      const shapeCall = calls.find((args) => args.includes("shape"))!;
+      const outputPath = shapeCall[shapeCall.indexOf("-o") + 1];
+      assert.ok(outputPath, `No -o in ${JSON.stringify(shapeCall)}`);
+      await assert.rejects(access(path.dirname(outputPath)), "The temporary directory should be removed");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

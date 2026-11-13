@@ -1,5 +1,5 @@
 import * as assert from "node:assert";
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -245,5 +245,18 @@ suite("fimod CLI contract", function () {
       await runFimodQuiet(["registry", "remove", "remote"]);
       invalidateRegistryCache();
     }
+  });
+
+  test("with -o, the data goes to the file and print() stays on stdout", async () => {
+    const printing = path.join(root, "printing.py");
+    await writeFile(printing, 'def transform(data, **_):\n    print("hello")\n    return data\n');
+    const outputPath = path.join(root, "printed-output");
+    const result = await runFimodQuiet(
+      ["shape", "--input-format", "json", "--output-format", "json", "-m", printing, "-o", outputPath],
+      '{"a": 1}',
+    );
+    assert.strictEqual(result.exitCode, 0, extractErrorSummary(result));
+    assert.strictEqual(result.stdout.trim(), "hello");
+    assert.deepStrictEqual(JSON.parse(await readFile(outputPath, "utf8")), { a: 1 });
   });
 });

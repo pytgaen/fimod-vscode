@@ -148,6 +148,9 @@ function defaultPreview(): boolean {
  */
 function reportTransformFailure(result: FimodResult, choice: PickResult["choice"]): boolean {
   logStderr(result);
+  // The data goes to the `-o` file, so stdout only carries the mold's print() output.
+  const printed = result.stdout.trimEnd();
+  if (printed) getOutputChannel().appendLine(printed);
   if (result.exitCode === 0) return false;
   const message = formatFimodErrorMessage("Fimod transform failed", result);
   const actions = choice.type === "expression" ? ["Edit Expression", "Show Output"] : ["Show Output"];
@@ -227,31 +230,27 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     : dedentSelection(text, editor.document.lineAt(selection.start.line).text.slice(0, selection.start.character));
   const input = dedented?.text ?? text;
 
+  // fimod writes the result to a file: stdout is capped by execFile's maxBuffer,
+  // and a small input can produce a much larger output (pretty-printing, YAML).
   let output: string;
-
-  if (Buffer.byteLength(input) > FILE_MODE_THRESHOLD) {
-    const tmpDir = os.tmpdir();
-    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const inputPath = path.join(tmpDir, `fimod-in-${stamp}`);
-    const outputPath = path.join(tmpDir, `fimod-out-${stamp}`);
-    try {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "fimod-shape-"));
+  try {
+    const outputPath = path.join(workDir, "output");
+    let stdin: string | undefined = input;
+    if (Buffer.byteLength(input) > FILE_MODE_THRESHOLD) {
+      const inputPath = path.join(workDir, "input");
       await fs.writeFile(inputPath, input);
-      args.push("-i", inputPath, "-o", outputPath);
-      const result = await runFimod(args);
-      if (reportTransformFailure(result, pick.choice)) {
-        return;
-      }
-      output = await fs.readFile(outputPath, "utf-8");
-    } finally {
-      await fs.unlink(inputPath).catch(() => {});
-      await fs.unlink(outputPath).catch(() => {});
+      args.push("-i", inputPath);
+      stdin = undefined;
     }
-  } else {
-    const result = await runFimod(args, input);
+    args.push("-o", outputPath);
+    const result = await runFimod(args, stdin);
     if (reportTransformFailure(result, pick.choice)) {
       return;
     }
-    output = result.stdout;
+    output = await fs.readFile(outputPath, "utf-8");
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 
   // A new file gets fimod's output as is; the document gets it fitted to the selection.
