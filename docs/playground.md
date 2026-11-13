@@ -49,6 +49,14 @@ The watch process is reused when possible, so editing inline input or inline scr
 
 Turn live mode off when you want to make several edits and run manually.
 
+## ⌨️ Editing
+
+The input and inline script fields behave like a small code editor:
+
+- **Tab** indents, **Shift+Tab** outdents, on the current line or every selected line
+- **Ctrl+Enter** (**Cmd+Enter** on macOS) runs the transform, including edits you have just typed
+- **Escape** then **Tab** moves the focus out of the field
+
 ## 🧰 Toolbar
 
 The Playground toolbar gives quick access to:
@@ -58,10 +66,21 @@ The Playground toolbar gives quick access to:
 - live mode
 - manual rerun
 - registry refresh
+- open the output in an editor, to search, fold, or select it
 - copy output
 - save output
 
+**Ctrl+F** searches the Playground panel itself.
+
 Use format overrides when file extensions or pasted content do not give enough information for automatic detection.
+
+## 📏 Large Outputs
+
+Outputs larger than 256 KB are shown as plain text, with a notice above them. Syntax highlighting would otherwise freeze the panel for several seconds. Use **Open in Editor** to get highlighting and navigation on a large result.
+
+## 💬 Messages
+
+When a run succeeds, the messages the mold writes with `msg_info`, `msg_warn` and the other `msg_*` helpers appear in a collapsible **Messages** list above the output. Turn on **Debug** to see `fimod --debug` output there too. A failed run shows its diagnostics in the error banner instead.
 
 ## 🚨 Errors
 
