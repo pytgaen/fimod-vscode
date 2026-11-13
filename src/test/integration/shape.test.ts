@@ -102,3 +102,34 @@ suite("Shape picker", () => {
     }
   });
 });
+
+suite("Shape expression editing", () => {
+  suiteSetup(async () => {
+    await vscode.extensions.getExtension("pytgaen.fimod-vscode")!.activate();
+    await vscode.workspace
+      .getConfiguration("fimod.shape")
+      .update("preview", false, vscode.ConfigurationTarget.Workspace);
+  });
+
+  suiteTeardown(async () => {
+    delete process.env.FAKE_FIMOD_ECHO_TRANSFORM;
+    await vscode.workspace
+      .getConfiguration("fimod.shape")
+      .update("preview", undefined, vscode.ConfigurationTarget.Workspace);
+  });
+
+  test("reopening Shape with an expression prefills the picker so it can be fixed", async () => {
+    process.env.FAKE_FIMOD_ECHO_TRANSFORM = "1";
+    const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
+    await vscode.window.showTextDocument(doc);
+    try {
+      const pending = vscode.commands.executeCommand("fimod.shape", undefined, { initialValue: "data['vlaue']" });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await pending;
+      assert.match(doc.getText(), /"__transform": "expr:data\['vlaue'\]"/);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
+  });
+});

@@ -186,7 +186,12 @@ function historyChoice(h: HistoryEntry, localMolds?: LocalMoldNode[]): PickResul
   return { type: "expression", expr: h.label };
 }
 
-function historyItems(localMolds?: LocalMoldNode[]): ChoiceQuickPickItem[] {
+const EDIT_EXPRESSION_BUTTON: vscode.QuickInputButton = {
+  iconPath: new vscode.ThemeIcon("edit"),
+  tooltip: "Edit this expression before running it",
+};
+
+function historyItems(localMolds?: LocalMoldNode[], editableExpressions = false): ChoiceQuickPickItem[] {
   if (history.length === 0) {
     return [];
   }
@@ -200,6 +205,7 @@ function historyItems(localMolds?: LocalMoldNode[]): ChoiceQuickPickItem[] {
       label: choiceLabel(choice),
       description: historyDescription(choice.type),
       choice,
+      ...(editableExpressions && choice.type === "expression" ? { buttons: [EDIT_EXPRESSION_BUTTON] } : {}),
     };
     items.push(item);
   }
@@ -460,7 +466,7 @@ async function pickChoiceFromItems(options: {
       const trimmed = qp.value.trim();
       const sources = [...localMoldItems(localMolds), ...registryMoldItems(molds)];
       if (!trimmed || trimmed.startsWith("@")) {
-        qp.items = [...historyItems(localMolds), ...sources, ...optionList];
+        qp.items = [...historyItems(localMolds, true), ...sources, ...optionList];
         return;
       }
       const exprItem = expressionItem(trimmed);
@@ -469,6 +475,13 @@ async function pickChoiceFromItems(options: {
     };
 
     qp.onDidChangeValue(render);
+
+    // ✎ on a recent expression puts it in the input so it can be fixed before running.
+    qp.onDidTriggerItemButton(({ item }) => {
+      if (item.choice?.type !== "expression") return;
+      qp.value = item.choice.expr;
+      render();
+    });
 
     qp.onDidAccept(() => {
       const selected = qp.activeItems[0];

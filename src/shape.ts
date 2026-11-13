@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { runFimod, handleFimodError } from "./fimod.js";
+import { formatFimodErrorMessage, getOutputChannel, logStderr, runFimod, type FimodResult } from "./fimod.js";
 import { detectFormat, pickOutputFormatOrCustom } from "./format.js";
 import {
   pickMoldOrExpression,
@@ -36,6 +36,8 @@ export interface ShapeOptions {
   inputFormat?: string;
   outputFormat?: string;
   picker?: "default" | "new" | "wizard";
+  /** Text to prefill in the picker, for example an expression to fix after a failure. */
+  initialValue?: string;
 }
 
 function defaultPreview(): boolean {
@@ -44,6 +46,25 @@ function defaultPreview(): boolean {
 
 function defaultChooseFormats(): boolean {
   return vscode.workspace.getConfiguration("fimod.shape").get<string>("formatDetection", "auto") === "manual";
+}
+
+/**
+ * Report a failed transform. A failed expression offers to reopen the picker with
+ * the expression prefilled, so a typo can be fixed without retyping everything.
+ */
+function reportTransformFailure(result: FimodResult, choice: PickResult["choice"]): boolean {
+  logStderr(result);
+  if (result.exitCode === 0) return false;
+  const message = formatFimodErrorMessage("Fimod transform failed", result);
+  const actions = choice.type === "expression" ? ["Edit Expression", "Show Output"] : ["Show Output"];
+  void vscode.window.showErrorMessage(message, ...actions).then((action) => {
+    if (action === "Edit Expression" && choice.type === "expression") {
+      void vscode.commands.executeCommand("fimod.shape", undefined, { initialValue: choice.expr });
+    } else if (action === "Show Output") {
+      getOutputChannel().show();
+    }
+  });
+  return true;
 }
 
 export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promise<void> {
@@ -84,7 +105,7 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
         outputFormat: options.outputFormat,
       }
     : options?.picker === "new"
-      ? await pickMoldOrExpressionNew(localMolds, detected)
+      ? await pickMoldOrExpressionNew(localMolds, detected, options.initialValue)
       : options?.picker === "wizard"
         ? await pickMoldOrExpressionWizard(localMolds, detected)
         : await pickMoldOrExpression(await localMolds, detected);
@@ -126,7 +147,7 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
       await fs.writeFile(inputPath, text);
       args.push("-i", inputPath, "-o", outputPath);
       const result = await runFimod(args);
-      if (handleFimodError(result, "Fimod transform failed")) {
+      if (reportTransformFailure(result, pick.choice)) {
         return;
       }
       output = await fs.readFile(outputPath, "utf-8");
@@ -136,7 +157,7 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     }
   } else {
     const result = await runFimod(args, text);
-    if (handleFimodError(result, "Fimod transform failed")) {
+    if (reportTransformFailure(result, pick.choice)) {
       return;
     }
     output = result.stdout;
