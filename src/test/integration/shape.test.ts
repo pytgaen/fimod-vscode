@@ -209,3 +209,69 @@ suite("Shape mold arguments", () => {
     });
   });
 });
+
+suite("Shape preview decision", () => {
+  suiteSetup(async () => {
+    await vscode.extensions.getExtension("pytgaen.fimod-vscode")!.activate();
+  });
+
+  function previewTab(): vscode.Tab | undefined {
+    return vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find((tab) => tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.scheme === "fimod-preview");
+  }
+
+  async function runWithDecision(decide: (tab: vscode.Tab) => Thenable<unknown>): Promise<vscode.TextDocument> {
+    const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
+    await vscode.window.showTextDocument(doc);
+    // Through the command, so ✓ and ✗ resolve the extension's own preview.
+    const pending = vscode.commands.executeCommand("fimod.shape", undefined, {
+      choice: { type: "expression", expr: "data" },
+      preview: true,
+      chooseFormats: false,
+    });
+    const deadline = Date.now() + 5000;
+    let tab = previewTab();
+    while (!tab) {
+      assert.ok(Date.now() < deadline, "The preview diff did not open");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      tab = previewTab();
+    }
+    await decide(tab);
+    await pending;
+    assert.strictEqual(previewTab(), undefined, "The preview diff should be closed after the decision");
+    return doc;
+  }
+
+  async function closeDoc(doc: vscode.TextDocument): Promise<void> {
+    await vscode.window.showTextDocument(doc);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  }
+
+  test("✓ Apply replaces the document with the previewed result", async () => {
+    const doc = await runWithDecision(() => vscode.commands.executeCommand("fimod.shapeApply"));
+    try {
+      assert.strictEqual(doc.getText(), '{\n  "value": 1\n}');
+    } finally {
+      await closeDoc(doc);
+    }
+  });
+
+  test("✗ Discard leaves the document unchanged", async () => {
+    const doc = await runWithDecision(() => vscode.commands.executeCommand("fimod.shapeDiscard"));
+    try {
+      assert.strictEqual(doc.getText(), '{"value":1}');
+    } finally {
+      await closeDoc(doc);
+    }
+  });
+
+  test("closing the preview without choosing discards", async () => {
+    const doc = await runWithDecision((tab) => vscode.window.tabGroups.close(tab));
+    try {
+      assert.strictEqual(doc.getText(), '{"value":1}');
+    } finally {
+      await closeDoc(doc);
+    }
+  });
+});

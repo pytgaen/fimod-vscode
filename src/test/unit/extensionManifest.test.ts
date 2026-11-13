@@ -82,6 +82,26 @@ suite("extension manifest ergonomics", () => {
     }
   });
 
+  test("offers Shape preview decisions only while a preview is open", () => {
+    const manifest = readManifest();
+    const when = "fimod.shapePreviewActive && resourceScheme == fimod-preview";
+    assert.deepStrictEqual(
+      manifest.contributes.menus["editor/title"].map((entry) => [entry.command, entry.when]),
+      [
+        ["fimod.shapeApply", when],
+        ["fimod.shapeDiscard", when],
+      ],
+    );
+    for (const command of ["fimod.shapeApply", "fimod.shapeDiscard"]) {
+      assert.ok(
+        manifest.contributes.menus.commandPalette.some(
+          (entry) => entry.command === command && entry.when === "fimod.shapePreviewActive",
+        ),
+        `${command} should only appear in the Command Palette during a preview`,
+      );
+    }
+  });
+
   test("keeps editor and explorer menus focused on public file workflows", () => {
     const menus = readManifest().contributes.menus;
     assert.deepStrictEqual(

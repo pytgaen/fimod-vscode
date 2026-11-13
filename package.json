@@ -88,6 +88,18 @@
         "category": "Fimod"
       },
       {
+        "command": "fimod.shapeApply",
+        "title": "Apply Transform",
+        "category": "Fimod",
+        "icon": "$(check)"
+      },
+      {
+        "command": "fimod.shapeDiscard",
+        "title": "Discard Transform",
+        "category": "Fimod",
+        "icon": "$(close)"
+      },
+      {
         "command": "fimod.downloadBinary",
         "title": "Download / Update Binary",
         "category": "Fimod"
@@ -214,6 +226,14 @@
           "when": "false"
         },
         {
+          "command": "fimod.shapeApply",
+          "when": "fimod.shapePreviewActive"
+        },
+        {
+          "command": "fimod.shapeDiscard",
+          "when": "fimod.shapePreviewActive"
+        },
+        {
           "command": "fimod.registryRemoveSource",
           "when": "false"
         },
@@ -254,6 +274,18 @@
         {
           "submenu": "fimod.editorSubmenu",
           "group": "1_modification@10"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "fimod.shapeApply",
+          "when": "fimod.shapePreviewActive && resourceScheme == fimod-preview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "fimod.shapeDiscard",
+          "when": "fimod.shapePreviewActive && resourceScheme == fimod-preview",
+          "group": "navigation@2"
         }
       ],
       "fimod.editorSubmenu": [

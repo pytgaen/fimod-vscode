@@ -24,6 +24,72 @@ export const previewProvider: vscode.TextDocumentContentProvider = {
   },
 };
 
+const PREVIEW_CONTEXT_KEY = "fimod.shapePreviewActive";
+
+let previewCounter = 0;
+let pendingPreview: { settle(apply: boolean): void } | undefined;
+
+/** Resolve the open Shape preview: called by the ✓ Apply and ✗ Discard title-bar actions. */
+export function resolveShapePreview(apply: boolean): void {
+  pendingPreview?.settle(apply);
+}
+
+function findDiffTab(transformedUri: vscode.Uri): vscode.Tab | undefined {
+  for (const group of vscode.window.tabGroups.all) {
+    for (const tab of group.tabs) {
+      if (tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.toString() === transformedUri.toString()) {
+        return tab;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Show the transform as a diff and wait for ✓ Apply or ✗ Discard in its title bar.
+ * The diff stays scrollable while the user decides; closing it discards. A new
+ * preview discards any previous one still open.
+ */
+async function reviewInDiff(original: string, transformed: string): Promise<boolean> {
+  pendingPreview?.settle(false);
+
+  const id = ++previewCounter;
+  const originalUri = vscode.Uri.parse(`fimod-preview:/original-${id}`);
+  const transformedUri = vscode.Uri.parse(`fimod-preview:/transformed-${id}`);
+  previewContents.set(originalUri.path, original);
+  previewContents.set(transformedUri.path, transformed);
+
+  let settle!: (apply: boolean) => void;
+  const decision = new Promise<boolean>((resolve) => (settle = resolve));
+  const entry = { settle };
+  pendingPreview = entry;
+
+  const closeListener = vscode.window.tabGroups.onDidChangeTabs((event) => {
+    const closed = event.closed.some(
+      (tab) =>
+        tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.toString() === transformedUri.toString(),
+    );
+    if (closed) settle(false);
+  });
+
+  try {
+    await vscode.commands.executeCommand("setContext", PREVIEW_CONTEXT_KEY, true);
+    await vscode.commands.executeCommand("vscode.diff", originalUri, transformedUri, "Fimod: Preview Transform");
+    vscode.window.setStatusBarMessage("$(check) Apply or $(close) Discard from the Fimod preview title bar", decision);
+    return await decision;
+  } finally {
+    closeListener.dispose();
+    if (pendingPreview === entry) {
+      pendingPreview = undefined;
+      await vscode.commands.executeCommand("setContext", PREVIEW_CONTEXT_KEY, false);
+    }
+    const tab = findDiffTab(transformedUri);
+    if (tab) await vscode.window.tabGroups.close(tab);
+    previewContents.delete(originalUri.path);
+    previewContents.delete(transformedUri.path);
+  }
+}
+
 let localMoldsTreeProvider: LocalMoldsTreeProvider | undefined;
 
 export function setLocalMoldsTree(provider: LocalMoldsTreeProvider): void {
@@ -176,25 +242,8 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     output = output.slice(0, -1);
   }
 
-  if (pick.preview) {
-    previewContents.set("/original", text);
-    previewContents.set("/transformed", output);
-    try {
-      const originalUri = vscode.Uri.parse("fimod-preview:/original");
-      const transformedUri = vscode.Uri.parse("fimod-preview:/transformed");
-
-      await vscode.commands.executeCommand("vscode.diff", originalUri, transformedUri, "Fimod: Preview Transform");
-
-      const apply = await vscode.window.showInformationMessage("Apply this transform?", { modal: true }, "Apply");
-
-      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-
-      if (apply !== "Apply") {
-        return;
-      }
-    } finally {
-      previewContents.clear();
-    }
+  if (pick.preview && !(await reviewInDiff(text, output))) {
+    return;
   }
 
   const activeEditor = await vscode.window.showTextDocument(editor.document, editor.viewColumn);

@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { initOutputChannel, getOutputChannel, setExtensionContext } from "./fimod.js";
 import { disposeStatusBar, initStatusBar, refreshVersion } from "./statusBar.js";
 import { ensureBinary, downloadBinary, checkForUpdates } from "./binary.js";
-import { shape, previewProvider, setLocalMoldsTree } from "./shape.js";
+import { shape, previewProvider, resolveShapePreview, setLocalMoldsTree } from "./shape.js";
 import type { ShapeOptions } from "./shape.js";
 import { initHistory, rememberChoice, type PickResult } from "./moldPicker.js";
 import { initMoldArgMemory } from "./moldArgsPrompt.js";
@@ -40,6 +40,8 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
     vscode.commands.registerCommand("fimod.shapeNew", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
       shape(fileUri, { ...options, picker: "new" }),
     ),
+    vscode.commands.registerCommand("fimod.shapeApply", () => resolveShapePreview(true)),
+    vscode.commands.registerCommand("fimod.shapeDiscard", () => resolveShapePreview(false)),
     vscode.commands.registerCommand("fimod.shapeWizard", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
       shape(fileUri, { ...options, picker: "wizard" }),
     ),
