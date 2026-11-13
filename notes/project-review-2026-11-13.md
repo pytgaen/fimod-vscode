@@ -2,7 +2,7 @@
 
 Date: 2026-11-13
 
-Last updated: 2026-11-13, after the Shape, clean-up, Playground and contract work on `fix/review-findings`
+Last updated: 2026-11-13, after the Shape, clean-up, Playground, contract, discoverability and Claymation test work on `fix/review-findings`
 
 ## Scope
 
@@ -55,6 +55,8 @@ Work done on branch `fix/review-findings`, created from `13abaf2`. Nothing has b
 | `b978436` to `4762d0c` | Clean-up: remembered download refusal, duplicates removed, Dependabot rule, this note                 |
 | `9bf589f` to `badaff6` | Playground: large outputs, open in editor and search, editing keys, mold messages, docs               |
 | `12471f8` to `8da264c` | Contract suite against a real fimod, and the two mismatches it found                                  |
+| `c6295e2` to `a8409e1` | Save to New File, Ctrl+Alt+M shortcut, mold CodeLens                                                  |
+| `5890daf`, `dab92f3`   | Claymation: no-op reloads skipped, watchers kept; flaky test stabilised                               |
 
 ### Dependencies (`a05f197`)
 
@@ -128,9 +130,22 @@ It passes against fimod 0.12.1 and 0.8.0; 0.7.0, the declared minimum, was not t
 - **`raw` format** (`12471f8`): Shape and the Playground offered it, but fimod rejects it with `-e` and `-m` and refuses it as input. It is no longer offered.
 - **Registry priority** (`03bb942`): `registry list` omits `priority` until one is set. Sources without one now sort last and show "not set" instead of "undefined".
 
+### Shape and discoverability (`c6295e2` to `a8409e1`)
+
+- **Save to New File** (`c6295e2`): when the output format differs from the input, the preview diff offers ⊕ Save to New File between Apply and Discard. The result goes to a new file proposed next to the source with the new extension; the document is unchanged.
+- **Shortcut** (`6e08da6`): Shape moves from `Ctrl+Shift+M`, the Problems panel shortcut, to `Ctrl+Alt+M` (`Cmd+Alt+M` on macOS). It is unused in VS Code 1.146's default keybindings on Linux; the popular Code Runner extension also uses it.
+- **CodeLens** (`a8409e1`): mold files show "Open in Playground" above `def transform`, plus "Run Tests" when the tests directory exists. The `fimod.mold.codeLens` setting hides them.
+
+### Claymation test stability (`5890daf`, `dab92f3`)
+
+The preview-budget test failed about half the time, before this work as well. Traces showed that change events for files written before the panel opened arrive afterwards. They reloaded an unchanged definition and started an extra run, while the test assumed the first run stayed current.
+
+- **Claymation** (`5890daf`): a definition saved without changes no longer reloads the panel and cancels the run in progress. Data-file watchers are kept while their path is unchanged and are set up when a run starts, instead of being recreated after each run with a moment where changes were lost.
+- **Test** (`dab92f3`): it waits for the run the panel settles on. It then passed 10 times out of 10, and the Claymation suite 3 times out of 3.
+
 ## Claymation
 
-Claymation was left out of this review by maintainer decision. It is a layer built on top of fimod and a planned evolution of the product; it does not conflict with the principle that the extension is a UI layer over the CLI. Its code was not reviewed for bugs here.
+Claymation was left out of this review by maintainer decision. It is a layer built on top of fimod and a planned evolution of the product; it does not conflict with the principle that the extension is a UI layer over the CLI. Its code was not reviewed for bugs here, apart from the test stability fix described above.
 
 ## Delivery state
 
@@ -175,7 +190,7 @@ The CLI evaluation note lists as a strength that an AI writes Python more reliab
 
 ### Logic
 
-- **Conversion.** The CLI roadmap calls format conversion the entry point of the product, yet Shape can only replace in place (`src/shape.ts:180-182`). Converting JSON to YAML leaves YAML inside a `.json` file.
+- **Conversion.** The CLI roadmap calls format conversion the entry point of the product, yet Shape can only replace in place (`src/shape.ts:180-182`). Converting JSON to YAML leaves YAML inside a `.json` file. _The preview offers Save to New File since `c6295e2`._
 - **Vocabulary.** The CLI says "registry"; the extension says "source" inside a view named "Registry Molds". "Run Mold…" is in fact Shape preceded by a file dialog, and it modifies the chosen file (`src/commands.ts:172-182`).
 - **Stale documentation.** `README.md` and `docs/usage.md` describe title-bar toggle buttons that the current Shape picker no longer has. _Fixed in `052a0be`._
 - **Leftovers.** `fimod.shape` and `fimod.shapeNew` are identical (`src/extension.ts:34-39`), `src/moldPicker.ts` still carries three picker variants, and two different format pickers exist. _Removed in `2760b26`._
@@ -183,10 +198,10 @@ The CLI evaluation note lists as a strength that an AI writes Python more reliab
 
 ### Discoverability
 
-- `Ctrl+Shift+M` is VS Code's default shortcut for the Problems panel. The extension takes it whenever the editor has focus.
+- `Ctrl+Shift+M` is VS Code's default shortcut for the Problems panel. The extension takes it whenever the editor has focus. _Moved to `Ctrl+Alt+M` in `6e08da6`._
 - There is no first-run walkthrough. After installation the user sees an icon and a download prompt, with no example to try.
 - The extension activates on `onStartupFinished` (`package.json:36-38`) and `ensureBinary` does not remember a refusal (`src/binary.ts:429-470`). Without a binary, the download prompt returns in every window, even in an unrelated project. _The refusal is remembered since `b978436`._
-- A mold file open in the editor signals nothing: there is no button to run or test it.
+- A mold file open in the editor signals nothing: there is no button to run or test it. _CodeLens added in `a8409e1`._
 - Several CLI capabilities are not surfaced: chaining, CSV options, HTTP input, and arguments in Shape.
 
 What works: the activity-bar icon, the empty states with a setup link, and a Command Palette reduced to nine commands.
