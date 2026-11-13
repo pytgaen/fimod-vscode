@@ -32,23 +32,24 @@ Mold Detail is for reading documentation and source code. Its **Open in Playgrou
 
 One command to transform any data file: select a mold or type a Python expression, preview the diff, apply.
 
-- **From the editor**: select text (or use the whole file) → `Ctrl+Shift+M` → pick a mold or type an expression → review diff → apply
+- **From the editor**: select text (or use the whole file) → `Ctrl+Shift+M` → pick a mold or type an expression → review the diff → **✓ Apply** or **✗ Discard** in its title bar
 - **From the explorer**: right-click a file → Fimod → Shape
-- **Inline expressions**: type any Python expression directly (e.g. `[x for x in data if x["active"]]`)
-- **Molds**: reusable Python scripts from your registries (`@mold-name`)
+- **Inline expressions**: type any Python expression directly (e.g. `[x for x in data if x["active"]]`); a failed expression can be reopened and fixed from the error notification
+- **Molds**: reusable Python scripts from your registries (`@mold-name`); Shape asks for the arguments a mold declares and remembers the values
+- **Indented selections**: a block selected inside a larger file keeps its indentation
 
-### 👁️ Preview & Format Toggles
+### 👁️ Preview & Format Options
 
-The Shape quick pick includes toggle buttons to control behavior on the fly:
+The Shape picker ends with two options:
 
-- **Preview** (`eye` / `eye-closed`): show a diff before applying
-- **Format** (`symbol-file` / `notebook-open-as-text`): auto-detect or manually choose input/output formats
+- **Formats**: auto-detect or choose input/output formats
+- **Preview**: show a diff before applying
 
-The title bar displays the current state: `preview: on · formats: auto`.
+The picker title displays the current state, for example `Fimod: Shape · Formats auto (json -> json) · Preview on`.
 
 ### 🕘 Recent History
 
-Your last mold/expression choices appear at the top of the quick pick for quick reuse. History persists across VS Code sessions.
+Your last mold/expression choices appear at the top of the picker, so Enter repeats the last one. History persists across VS Code sessions.
 
 ### 🗂️ Registry Molds
 

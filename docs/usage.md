@@ -12,7 +12,8 @@ The main workflow is `Fimod: Shape`.
 2. Select text, or leave the selection empty to use the whole file.
 3. Run `Fimod: Shape` from the command palette, press `Ctrl+Shift+M` (`Cmd+Shift+M` on macOS), or right-click a file in the explorer and choose **Fimod > Shape**.
 4. Pick a mold, reuse a recent choice, or type an inline Python expression.
-5. Review the preview, then apply the result.
+5. Fill in the mold's arguments, if it declares any.
+6. Review the diff, then click **✓ Apply** or **✗ Discard** in its title bar.
 
 Inline expressions are useful for one-off transformations:
 
@@ -22,24 +23,52 @@ Inline expressions are useful for one-off transformations:
 
 Reusable transformations should live in mold scripts so they can be shared, tested, and opened from the sidebar.
 
-## 👁️ Preview And Formats
+## 🧩 Mold Arguments
 
-The Shape picker includes title-bar controls:
-
-- **Preview** toggles whether a diff is shown before the result is applied.
-- **Format** switches between automatic format detection and manual input/output format selection.
-
-The picker title shows the current state, for example:
+When the chosen mold declares arguments with `# fimod: arg=...` directives, Shape asks for each one in turn and passes them as `--arg name=value`:
 
 ```text
-preview: on · formats: auto
+Fimod: Shape · @with_threshold · argument 1/3
+col — Numeric column name to compute the threshold on
 ```
 
-Automatic detection uses the VS Code language id, file extension, and content. Manual mode is useful for pasted text, uncommon extensions, or when input and output formats differ.
+The prompt shows the declared type, whether the argument is required, and its default. Leave an optional argument empty to skip it. The values you enter are remembered per mold and prefilled the next time. `fimod` validates the values and reports its own error if one is wrong.
+
+## 👁️ Review And Apply
+
+With preview on, Shape opens a diff of the selection or file. The diff stays scrollable while you read it:
+
+- **✓ Apply** in the diff title bar writes the result to the document.
+- **✗ Discard**, or closing the diff, leaves the document unchanged.
+
+Both actions are also in the Command Palette while a preview is open.
+
+## 🎛️ Picker Options And Formats
+
+The Shape picker lists recent choices first, then workspace molds, registry molds, and two options at the bottom:
+
+- **Formats** chooses the input and output formats instead of detecting them.
+- **Preview** toggles whether a diff is shown before the result is applied.
+
+Changing an option keeps what you have typed. The picker title shows the current state, for example:
+
+```text
+Fimod: Shape · Formats auto (json -> json) · Preview on
+```
+
+Automatic detection uses the VS Code language id, then the file extension, then the content. Choosing formats by hand is useful for pasted text, uncommon extensions, or when input and output formats differ.
+
+## ✏️ Fixing An Expression
+
+When an inline expression fails, the error notification offers **Edit Expression**: the picker reopens with the expression already typed, so you can fix it and run it again. Recent expressions also have an ✎ button in the picker to edit them before running.
+
+## 📐 Indented Selections
+
+When you select a block inside a larger file, such as a nested YAML mapping, Shape removes the block's common indentation before calling `fimod` and puts it back on the result. The rest of the file keeps its layout. Comments inside the selected YAML block are still dropped by `fimod`.
 
 ## 🧭 Recent Choices
 
-Recent molds and expressions appear at the top of the Shape picker. The history is saved across VS Code sessions.
+Recent molds and expressions appear at the top of the Shape picker, so pressing Enter repeats the last one. The history is saved across VS Code sessions.
 
 Control the number of entries with:
 
