@@ -66,6 +66,9 @@ export interface PlaygroundTestingApi {
   getRendered(): PlaygroundRenderedSnapshot | undefined;
   openOutputInEditor(): Promise<void>;
   pressKey(press: PlaygroundKeyPress): Promise<void>;
+  /** Ask the webview to report what it currently displays. */
+  requestRendered(): Promise<void>;
+  viewColumn(): vscode.ViewColumn | undefined;
   open(args: OpenPlaygroundArgs): Promise<void>;
   setLive(value: boolean): Promise<void>;
   setInput(value: string): Promise<void>;
@@ -140,6 +143,11 @@ export function createPlaygroundTestingApi(): PlaygroundTestingApi {
   return {
     getRendered: () => (lastRendered ? { ...lastRendered } : undefined),
     openOutputInEditor: () => handleMessage({ type: "openOutput" }),
+    requestRendered: async () => {
+      lastRendered = undefined;
+      await currentPanel?.webview.postMessage({ type: "testPing" });
+    },
+    viewColumn: () => currentPanel?.viewColumn,
     pressKey: async (press) => {
       lastRendered = undefined;
       await currentPanel?.webview.postMessage({ type: "testKey", ...press });

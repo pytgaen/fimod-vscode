@@ -128,4 +128,30 @@ suite("Playground output view", () => {
     await waitFor(() => testing.playground.getRendered()?.output.includes('"value": 2') ?? false, "No second output");
     assert.deepStrictEqual(testing.playground.getRendered()!.messages, [], "A run without messages hides the list");
   });
+
+  test("the output is still shown after switching to another tab and back", async () => {
+    await runNonLive('{"value": 1}');
+    await waitFor(() => testing.playground.getRendered()?.output.includes('"value": 1') ?? false, "No output");
+
+    // Hide the panel behind another tab, then come back by closing that tab, as a user would.
+    // In non-live mode nothing reruns, so the panel must restore what it showed.
+    const doc = await vscode.workspace.openTextDocument({ content: "other tab", language: "plaintext" });
+    await vscode.window.showTextDocument(doc, { viewColumn: testing.playground.viewColumn(), preview: false });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await waitFor(() => testing.playground.getSnapshot().active, "The Playground did not come back");
+
+    // A webview hidden behind another tab is reloaded when shown again: ask until it answers.
+    const deadline = Date.now() + 5_000;
+    while (testing.playground.getRendered() === undefined && Date.now() < deadline) {
+      await testing.playground.requestRendered();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    assert.ok(testing.playground.getRendered(), "The panel did not answer");
+    await waitFor(
+      () => testing.playground.getRendered()?.output.includes('"value": 1') ?? false,
+      `The output was lost: ${JSON.stringify(testing.playground.getRendered()?.output)}`,
+      2_000,
+    );
+  });
 });

@@ -486,6 +486,9 @@ export function buildPlaygroundHtml(
     window.addEventListener('message', (event) => {
       const msg = event.data;
       switch (msg.type) {
+        case 'testPing':
+          reportRendered();
+          break;
         case 'testKey': {
           // Test mode only: type into a field, press a key, report the field.
           if (!testing) break;
