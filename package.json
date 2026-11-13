@@ -506,26 +506,25 @@
     "test": "npm run test:unit && vscode-test"
   },
   "devDependencies": {
-    "@types/markdown-it": "^14.1.2",
     "@types/mocha": "^10.0.10",
     "@types/node": "^25.9.1",
-    "@types/vscode": "^1.85.0",
+    "@types/vscode": "1.85.0",
+    "@types/yauzl": "^3.4.0",
     "@typescript-eslint/eslint-plugin": "^8.59.4",
     "@typescript-eslint/parser": "^8.59.4",
-    "@vscode/test-cli": "^0.0.12",
-    "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.9.1",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.0",
     "eslint": "^10.4.0",
-    "mocha": "^11.7.6",
+    "mocha": "^12.0.3",
     "prettier": "^3.8.3",
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@types/yauzl": "^2.10.3",
     "@vscode/codicons": "^0.0.45",
     "highlight.js": "^11.11.1",
-    "markdown-it": "^14.3.0",
+    "markdown-it": "^15.0.3",
     "smol-toml": "^1.7.1",
     "tar": "^7.5.22",
     "yauzl": "^3.3.1"

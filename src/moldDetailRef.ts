@@ -2,9 +2,7 @@ import type { LocalMoldNode } from "./localMoldsTree.js";
 import type { RegistryNode } from "./registryTree.js";
 
 export type MoldDetailCommandArg =
-  | { name: string; registry?: string; localPath?: string }
-  | LocalMoldNode
-  | RegistryNode;
+  { name: string; registry?: string; localPath?: string } | LocalMoldNode | RegistryNode;
 
 export function resolveMoldDetailRef(
   arg: MoldDetailCommandArg | undefined,

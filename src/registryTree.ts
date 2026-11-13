@@ -4,8 +4,7 @@ import { RegistrySource, RegistryMold, listSources, listMoldsForSource } from ".
 // --- Tree node types ---
 
 export type RegistryNode =
-  | { kind: "source"; source: RegistrySource }
-  | { kind: "mold"; mold: RegistryMold; sourceName: string };
+  { kind: "source"; source: RegistrySource } | { kind: "mold"; mold: RegistryMold; sourceName: string };
 
 // --- Tree data provider ---
 
