@@ -2,7 +2,7 @@
 
 Date: 2026-11-13
 
-Last updated: 2026-11-13, after commits `a05f197` to `d545269` on `fix/review-findings`
+Last updated: 2026-11-13, after the Shape work and the clean-up batch on `fix/review-findings`
 
 ## Scope
 
@@ -44,12 +44,15 @@ Three high-severity bugs and one real performance problem on large outputs were 
 
 Work done on branch `fix/review-findings`, created from `13abaf2`. Nothing has been pushed.
 
-| Commit    | Content                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------- |
-| `a05f197` | Dependency update, CI and release workflows on Node 22                                   |
-| `fc03a19` | Fixes for the eight bugs listed under [Bugs](#bugs), with tests and a realistic fake CLI |
-| `ad2e81f` | This note                                                                                |
-| `d545269` | The managed binary becomes fimod's fast build                                            |
+| Commit                 | Content                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| `a05f197`              | Dependency update, CI and release workflows on Node 22                                                  |
+| `fc03a19`              | Fixes for the eight bugs listed under [Bugs](#bugs), with tests and a realistic fake CLI                |
+| `ad2e81f`              | This note                                                                                               |
+| `d545269`              | The managed binary becomes fimod's fast build                                                           |
+| `fa68c2b`              | First resolution status in this note                                                                    |
+| `0d7e072` to `052a0be` | Shape: immediate picker, expression editing, argument prompts, apply from the diff, indentation, docs   |
+| Clean-up batch         | Remembered download refusal, duplicate Shape commands and setting removed, Dependabot rule, this update |
 
 ### Dependencies (`a05f197`)
 
@@ -82,6 +85,25 @@ The managed binary is now `fimod-fast`, installed under the same path, `<storage
 
 By maintainer decision there is no migration and no setting: a managed standard build switches at the next fimod update, or immediately with `Fimod: Download / Update Binary`. A `fimod` on `PATH` or set with `fimod.binaryPath` is unchanged.
 
+### Shape (`0d7e072` to `052a0be`)
+
+One commit per change, each with tests:
+
+- **Picker** (`0d7e072`): opens at once and fills in molds as they load; recent choices first, so Enter repeats the last one; Formats and Preview options at the bottom; changing an option keeps the typed text. A test accepts the first item while `mold list` is still delayed by three seconds.
+- **Expression editing** (`c6569c8`): a failed expression offers "Edit Expression", which reopens the picker prefilled; recent expressions have an edit button.
+- **Arguments** (`68fa289`): Shape asks for each argument the mold declares (type, requirement, default), passes them as `--arg`, and remembers the values per mold. fimod remains the validator.
+- **Apply from the diff** (`a423896`): ✓ Apply and ✗ Discard in the diff title bar replace the modal dialog; closing the diff discards.
+- **Indentation** (`3b4e369`): a block selected inside a larger file keeps its indentation. Checked with the real fimod on a nested YAML block.
+- **Docs** (`052a0be`): the usage guide and README describe the new workflow.
+
+The two clicks inside notifications and the picker (Edit Expression, the edit button) are not reachable from automated tests and were not checked by hand.
+
+### Clean-up batch
+
+- **Download refusal remembered**: cancelling the "Fimod binary not found" prompt stops it from returning in every window; the status bar still offers the download. The refusal is forgotten once a binary is found or installed.
+- **Duplicates removed**: `fimod.shapeNew`, `fimod.shapeWizard` and its picker, the second format picker, the title-bar toggles left in the Playground picker, and the `fimod.shape.formatDetection` setting, which had no effect.
+- **Dependabot**: the 11 open Dependabot pull requests were closed and their branches deleted, all covered by `a05f197`. A rule now ignores `@types/vscode`, pinned to `engines.vscode`.
+
 ## Claymation
 
 Claymation was left out of this review by maintainer decision. It is a layer built on top of fimod and a planned evolution of the product; it does not conflict with the principle that the extension is a UI layer over the CLI. Its code was not reviewed for bugs here.
@@ -103,14 +125,14 @@ Claymation was left out of this review by maintainer decision. It is a layer bui
 
 ### Frustrations the extension can address
 
-| Frustration                                 | Today                                                                                                                                         | What the extension could do                                              |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| "My editor does not know fimod."            | The fifty or so built-ins (`dp_get`, `msg_info`, `gk_fail`, …) have no stubs. The CLI repository declares them to ruff in `molds/.ruff.toml`. | Completion, hover documentation and signatures in mold files.            |
-| "I write the expression blind."             | The Shape picker shows neither the data nor the result before validation.                                                                     | Preview while typing; suggest the keys actually present in the data.     |
-| "It works. Now what?"                       | An expression tuned in the Playground stays there. No command creates a mold or a test case.                                                  | "Save as mold" and "Freeze as test" (input, expected output, arguments). |
-| "A test fails and I cannot see why."        | `fimod mold test` prints `✗ case — expected: … got: …` on one line; the extension shows a toast.                                              | A diff of expected against actual, and an "accept output" action.        |
-| "I wanted to change a block, not the file." | fimod drops YAML comments. A selected, indented YAML block comes back at column 0 and `src/shape.ts` does not re-indent it.                   | Re-indent to the selection, so the rest of the file is untouched.        |
-| "I have forty manifests."                   | Shape handles one file and ignores multi-selection.                                                                                           | Folder or multi-selection, one mold, and a diff preview before applying. |
+| Frustration                                 | Today                                                                                                                                                                                                | What the extension could do                                              |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| "My editor does not know fimod."            | The fifty or so built-ins (`dp_get`, `msg_info`, `gk_fail`, …) have no stubs. The CLI repository declares them to ruff in `molds/.ruff.toml`.                                                        | Completion, hover documentation and signatures in mold files.            |
+| "I write the expression blind."             | The Shape picker shows neither the data nor the result before validation.                                                                                                                            | Preview while typing; suggest the keys actually present in the data.     |
+| "It works. Now what?"                       | An expression tuned in the Playground stays there. No command creates a mold or a test case.                                                                                                         | "Save as mold" and "Freeze as test" (input, expected output, arguments). |
+| "A test fails and I cannot see why."        | `fimod mold test` prints `✗ case — expected: … got: …` on one line; the extension shows a toast.                                                                                                     | A diff of expected against actual, and an "accept output" action.        |
+| "I wanted to change a block, not the file." | fimod drops YAML comments. A selected, indented YAML block comes back at column 0 and `src/shape.ts` does not re-indent it. _Indentation kept since `3b4e369`; comments are still dropped by fimod._ | Re-indent to the selection, so the rest of the file is untouched.        |
+| "I have forty manifests."                   | Shape handles one file and ignores multi-selection.                                                                                                                                                  | Folder or multi-selection, one mold, and a diff preview before applying. |
 
 The first row is an inference: Pylance was not run on a mold. Stubs, the test diff and key suggestions all need the CLI to supply the data, so that it remains the source of truth.
 
@@ -131,15 +153,15 @@ The CLI evaluation note lists as a strength that an AI writes Python more reliab
 
 - **Conversion.** The CLI roadmap calls format conversion the entry point of the product, yet Shape can only replace in place (`src/shape.ts:180-182`). Converting JSON to YAML leaves YAML inside a `.json` file.
 - **Vocabulary.** The CLI says "registry"; the extension says "source" inside a view named "Registry Molds". "Run Mold…" is in fact Shape preceded by a file dialog, and it modifies the chosen file (`src/commands.ts:172-182`).
-- **Stale documentation.** `README.md` and `docs/usage.md` describe title-bar toggle buttons that the current Shape picker no longer has.
-- **Leftovers.** `fimod.shape` and `fimod.shapeNew` are identical (`src/extension.ts:34-39`), `src/moldPicker.ts` still carries three picker variants, and two different format pickers exist.
-- **Dead setting.** `fimod.shape.formatDetection: manual` is ignored by the current picker (`src/moldPicker.ts:541-582`).
+- **Stale documentation.** `README.md` and `docs/usage.md` describe title-bar toggle buttons that the current Shape picker no longer has. _Fixed in `052a0be`._
+- **Leftovers.** `fimod.shape` and `fimod.shapeNew` are identical (`src/extension.ts:34-39`), `src/moldPicker.ts` still carries three picker variants, and two different format pickers exist. _Removed in the clean-up batch._
+- **Dead setting.** `fimod.shape.formatDetection: manual` is ignored by the current picker (`src/moldPicker.ts:541-582`). _Setting removed in the clean-up batch._
 
 ### Discoverability
 
 - `Ctrl+Shift+M` is VS Code's default shortcut for the Problems panel. The extension takes it whenever the editor has focus.
 - There is no first-run walkthrough. After installation the user sees an icon and a download prompt, with no example to try.
-- The extension activates on `onStartupFinished` (`package.json:36-38`) and `ensureBinary` does not remember a refusal (`src/binary.ts:429-470`). Without a binary, the download prompt returns in every window, even in an unrelated project.
+- The extension activates on `onStartupFinished` (`package.json:36-38`) and `ensureBinary` does not remember a refusal (`src/binary.ts:429-470`). Without a binary, the download prompt returns in every window, even in an unrelated project. _The refusal is remembered since the clean-up batch._
 - A mold file open in the editor signals nothing: there is no button to run or test it.
 - Several CLI capabilities are not surfaced: chaining, CSV options, HTTP input, and arguments in Shape.
 
@@ -149,12 +171,12 @@ What works: the activity-bar icon, the empty states with a setup link, and a Com
 
 ### Shape
 
-- **The diff cannot be read in full.** The diff opens and a modal "Apply this transform?" follows immediately (`src/shape.ts:150-152`). A modal blocks the window, so the diff cannot be scrolled. Read in code.
-- **Options come before history** in the picker. `Ctrl+Shift+M` then Enter opens the format choice, not the last transformation.
-- **Toggling an option recreates the picker** (`src/moldPicker.ts:550-570`), which loses an expression already typed.
+- **The diff cannot be read in full.** The diff opens and a modal "Apply this transform?" follows immediately (`src/shape.ts:150-152`). A modal blocks the window, so the diff cannot be scrolled. Read in code. _Fixed in `a423896`._
+- **Options come before history** in the picker. `Ctrl+Shift+M` then Enter opens the format choice, not the last transformation. _Fixed in `0d7e072`._
+- **Toggling an option recreates the picker** (`src/moldPicker.ts:550-570`), which loses an expression already typed. _Fixed in `0d7e072`._
 - **The error toast does not give the cause.** The extension shows the first line of stderr while the cause is on the last one. Reproduced. _Fixed in `fc03a19`._
-- **An expression cannot be edited after a failure.** History re-runs it as is and nothing prefills the input, so fixing a typo means retyping everything.
-- **Shape passes no `--arg`** (`src/shape.ts:103-110`). A mold with a required typed argument fails with `arg error: threshold is required (expected int)` and cannot be applied from Shape. The extension already receives the argument metadata from `fimod mold show`.
+- **An expression cannot be edited after a failure.** History re-runs it as is and nothing prefills the input, so fixing a typo means retyping everything. _Fixed in `c6569c8`._
+- **Shape passes no `--arg`** (`src/shape.ts:103-110`). A mold with a required typed argument fails with `arg error: threshold is required (expected int)` and cannot be applied from Shape. The extension already receives the argument metadata from `fimod mold show`. _Fixed in `68fa289`._
 - **CSV and TOML detection.** `detectFormat` reads the editor language and never the file extension (`src/format.ts:12-28`). Without a dedicated VS Code extension, a `.csv` file is plain text and is sent as `txt`. To confirm. _Fixed in `fc03a19`: the file extension now takes precedence over the plain-text language._
 
 What works: the edit stays undoable, the document version is re-checked before applying, and the status bar is silent while the binary is healthy.
@@ -197,7 +219,7 @@ All fixes are in `fc03a19`. The fake CLI used by the tests hid two of these. `te
 | Problem                                                                                                                                                                           | Evidence                                                                                             |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Every call to the standard binary pays its start-up cost. The managed binary is the UPX-packed standard build (`src/binary.ts:296`). _Fixed for the managed binary in `d545269`._ | Measured: 210 to 400 ms for `fimod --version`, against 4 to 8 ms for `fimod-fast`.                   |
-| The Shape picker appears only after the workspace mold scan and `fimod mold list` (`src/shape.ts:71`, `src/moldPicker.ts:548`).                                                   | Read in code: two fimod launches on first use, with no indicator.                                    |
+| The Shape picker appears only after the workspace mold scan and `fimod mold list` (`src/shape.ts:71`, `src/moldPicker.ts:548`). _Fixed in `0d7e072`._                             | Read in code: two fimod launches on first use, with no indicator.                                    |
 | Two or three `fimod --version` calls run at every window start-up and share no cache.                                                                                             | Read in code.                                                                                        |
 | Playground output is highlighted in one synchronous pass with no size limit (`src/playgroundView.ts:295-303`).                                                                    | Measured in Node: 0.7 s for 1.2 MB, 3.3 s for 6.3 MB, 31 s for 25 MB. The panel is frozen meanwhile. |
 | Every edit sends the whole input text back to the panel (`src/playgroundPanel.ts:322-326`).                                                                                       | Read in code: negligible for kilobytes, heavy for megabytes.                                         |
@@ -213,7 +235,7 @@ Several improvements need the CLI to move first, or already have what they need 
 
 - **Machine-readable test output.** `fimod mold test` only prints text. The CLI roadmap lists "machine-readable and/or JUnit output" under 0.11. A Test Explorer integration and a diff of expected against actual depend on it.
 - **Clean tracebacks.** CLI commit `b3aa1c2`, not yet released, makes tracebacks name the mold and the user's line. This is the prerequisite for diagnostics on mold lines. With 0.12.1, traces point at a generated `mold.py`.
-- **Argument metadata.** `fimod mold show --output-format json` already exposes `type`, `optional` and `default` for typed arguments, and `--path` works on a local file. The extension kept only the name and description (`src/registry.ts:27`). _Mold Detail uses them since `fc03a19`; Shape does not yet._
+- **Argument metadata.** `fimod mold show --output-format json` already exposes `type`, `optional` and `default` for typed arguments, and `--path` works on a local file. The extension kept only the name and description (`src/registry.ts:27`). _Mold Detail uses them since `fc03a19`, Shape since `68fa289`._
 - **Registry mold source.** `fimod mold show` returns `"source_path": null` for a GitHub registry mold. Showing its source in Mold Detail needs the CLI to expose a source location.
 - **Stubs for built-ins.** None exist. They should come from the CLI so that the list has one owner.
 - **A faster binary.** Releases already ship `fimod-fast-<tag>-<triple>` archives without UPX. The binary inside is named `fimod-fast`. _Adopted in `d545269`._
@@ -225,6 +247,8 @@ Decided:
 
 - The managed binary is `fimod-fast`, with no setting and no migration (`d545269`).
 - A saved mold runs from its real path; unsaved edits use a temporary copy (`fc03a19`).
+- Apply and Discard live in the diff title bar (`a423896`); argument values are remembered per mold (`68fa289`).
+- The duplicate Shape commands and the `fimod.shape.formatDetection` setting are removed (clean-up batch).
 
 Still open:
 
@@ -237,8 +261,8 @@ Still open:
 
 1. Push the branch and release the security fixes. _Open._
 2. Fix the three high-severity bugs and the message-level pattern. _Done in `fc03a19`, with the five other bugs._
-3. Make Shape reliable: argument prompts, the real cause in the error toast, a re-editable expression, a non-blocking apply action, history first, re-indentation of a selection. _Only the error toast is done._
-4. Reduce latency: `fimod-fast` for the managed binary, open the picker immediately, remember a refused download. _Only `fimod-fast` is done._
+3. Make Shape reliable: argument prompts, the real cause in the error toast, a re-editable expression, a non-blocking apply action, history first, re-indentation of a selection. _Done: error toast in `fc03a19`, the rest in `0d7e072` to `3b4e369`._
+4. Reduce latency: `fimod-fast` for the managed binary, open the picker immediately, remember a refused download. _Done: `d545269`, `0d7e072` and the clean-up batch._
 5. Add a contract test against the real binary.
 6. In the CLI, add machine-readable `mold test` output; then build Test Explorer and diagnostics on it.
 7. Build the writing workflow: save as mold, freeze as test.
