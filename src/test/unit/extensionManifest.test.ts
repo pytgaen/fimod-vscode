@@ -33,6 +33,7 @@ interface Manifest {
     commands: ManifestCommand[];
     menus: Record<string, ManifestMenuEntry[]>;
     configuration: ManifestConfiguration | ManifestConfiguration[];
+    keybindings: { command: string; key: string; mac?: string; when?: string }[];
   };
 }
 
@@ -80,6 +81,15 @@ suite("extension manifest ergonomics", () => {
     for (const command of contextOnly) {
       assert.ok(hidden.has(command), `${command} should only be exposed where it has a selected item`);
     }
+  });
+
+  test("binds Shape to a shortcut that VS Code does not use by default", () => {
+    // Ctrl+Shift+M opens the Problems panel; Ctrl+Alt+M is free in VS Code's defaults.
+    const shapeKeys = readManifest().contributes.keybindings.filter((binding) => binding.command === "fimod.shape");
+    assert.deepStrictEqual(
+      shapeKeys.map(({ key, mac }) => ({ key, mac })),
+      [{ key: "ctrl+alt+m", mac: "cmd+alt+m" }],
+    );
   });
 
   test("offers Shape preview decisions only while a preview is open", () => {

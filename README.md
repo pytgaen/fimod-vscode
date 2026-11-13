@@ -32,7 +32,7 @@ Mold Detail is for reading documentation and source code. Its **Open in Playgrou
 
 One command to transform any data file: select a mold or type a Python expression, preview the diff, apply.
 
-- **From the editor**: select text (or use the whole file) → `Ctrl+Shift+M` → pick a mold or type an expression → review the diff → **✓ Apply** or **✗ Discard** in its title bar
+- **From the editor**: select text (or use the whole file) → `Ctrl+Alt+M` → pick a mold or type an expression → review the diff → **✓ Apply** or **✗ Discard** in its title bar
 - **From the explorer**: right-click a file → Fimod → Shape
 - **Inline expressions**: type any Python expression directly (e.g. `[x for x in data if x["active"]]`); a failed expression can be reopened and fixed from the error notification
 - **Molds**: reusable Python scripts from your registries (`@mold-name`); Shape asks for the arguments a mold declares and remembers the values
@@ -118,7 +118,7 @@ code --install-extension fimod-vscode-X.Y.Z.vsix
 
 | Action                  | Shortcut                                                          |
 | ----------------------- | ----------------------------------------------------------------- |
-| Shape (editor)          | `Ctrl+Shift+M` (`Cmd+Shift+M` on macOS)                           |
+| Shape (editor)          | `Ctrl+Alt+M` (`Cmd+Alt+M` on macOS)                               |
 | Shape (explorer)        | Right-click → Fimod → Shape                                       |
 | Shape (command palette) | `Fimod: Shape`                                                    |
 | Playground              | `Fimod: Open Playground` or right-click → Fimod → Open Playground |

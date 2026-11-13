@@ -10,7 +10,7 @@ The main workflow is `Fimod: Shape`.
 
 1. Open a supported data file.
 2. Select text, or leave the selection empty to use the whole file.
-3. Run `Fimod: Shape` from the command palette, press `Ctrl+Shift+M` (`Cmd+Shift+M` on macOS), or right-click a file in the explorer and choose **Fimod > Shape**.
+3. Run `Fimod: Shape` from the command palette, press `Ctrl+Alt+M` (`Cmd+Alt+M` on macOS), or right-click a file in the explorer and choose **Fimod > Shape**.
 4. Pick a mold, reuse a recent choice, or type an inline Python expression.
 5. Fill in the mold's arguments, if it declares any.
 6. Review the diff, then click **✓ Apply** or **✗ Discard** in its title bar.
