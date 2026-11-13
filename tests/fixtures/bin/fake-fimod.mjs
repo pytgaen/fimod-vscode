@@ -125,8 +125,13 @@ if (args[0] === "--version") {
     { name: "shared", registry: "primary", priority: "P10", description: "Shared mold (primary)" },
     { name: "shared", registry: "secondary", priority: "P99", description: "Shared mold (secondary)" },
   ];
-  process.stdout.write(JSON.stringify(molds) + "\n");
-  process.exit(0);
+  setTimeout(
+    () => {
+      process.stdout.write(JSON.stringify(molds) + "\n");
+      process.exit(0);
+    },
+    Math.max(0, Number(process.env.FAKE_FIMOD_LIST_DELAY_MS ?? 0)),
+  );
 } else if (args[0] === "mold" && args[1] === "show") {
   const registryIndex = args.indexOf("--registry");
   const registry = registryIndex >= 0 ? args[registryIndex + 1] : null;

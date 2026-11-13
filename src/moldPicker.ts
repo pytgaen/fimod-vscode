@@ -132,7 +132,8 @@ function pushHistory(entry: HistoryEntry): void {
   state?.update(HISTORY_KEY, [...history]);
 }
 
-function rememberChoice(choice: PickResult["choice"]): void {
+/** Record a choice in the Shape history, as if picked by the user. */
+export function rememberChoice(choice: PickResult["choice"]): void {
   if (choice.type === "inlineScript") {
     return;
   }
@@ -294,7 +295,6 @@ function optionItems(
       action: "preview",
       alwaysShow: true,
     },
-    { label: "", kind: vscode.QuickPickItemKind.Separator },
   ];
 }
 
@@ -423,21 +423,30 @@ export async function pickMoldOrExpression(
   });
 }
 
+type MaybePromise<T> = T | Promise<T>;
+
+interface PickChoiceOutcome {
+  item: ChoiceQuickPickItem;
+  /** Text typed in the picker when the item was accepted. */
+  value: string;
+}
+
+/**
+ * Show the mold/expression picker immediately and fill in workspace and registry
+ * molds when they arrive. Recent choices come first so Enter repeats the last one;
+ * option items come last.
+ */
 async function pickChoiceFromItems(options: {
   title: string;
   placeholder: string;
-  prefixItems?: ChoiceQuickPickItem[];
-  localMolds?: LocalMoldNode[];
-  molds: MoldItem[];
-}): Promise<ChoiceQuickPickItem | undefined> {
-  const localItems = localMoldItems(options.localMolds);
-  const registryItems = registryMoldItems(options.molds);
-  const defaultItems = [
-    ...(options.prefixItems ?? []),
-    ...historyItems(options.localMolds),
-    ...localItems,
-    ...registryItems,
-  ];
+  optionItems?: ChoiceQuickPickItem[];
+  localMolds?: MaybePromise<LocalMoldNode[] | undefined>;
+  molds: MaybePromise<MoldItem[]>;
+  initialValue?: string;
+}): Promise<PickChoiceOutcome | undefined> {
+  const optionList = options.optionItems ?? [];
+  let localMolds: LocalMoldNode[] | undefined;
+  let molds: MoldItem[] = [];
 
   return await new Promise((resolve) => {
     let resolved = false;
@@ -446,24 +455,20 @@ async function pickChoiceFromItems(options: {
     qp.matchOnDescription = true;
     qp.matchOnDetail = true;
     qp.title = options.title;
-    qp.items = defaultItems;
 
-    qp.onDidChangeValue((value) => {
-      const trimmed = value.trim();
+    const render = (): void => {
+      const trimmed = qp.value.trim();
+      const sources = [...localMoldItems(localMolds), ...registryMoldItems(molds)];
       if (!trimmed || trimmed.startsWith("@")) {
-        qp.items = defaultItems;
-      } else {
-        const exprItem = expressionItem(trimmed);
-        qp.items = [
-          ...(options.prefixItems ?? []),
-          exprItem,
-          { label: "", kind: vscode.QuickPickItemKind.Separator },
-          ...localItems,
-          ...registryItems,
-        ];
-        qp.activeItems = [exprItem];
+        qp.items = [...historyItems(localMolds), ...sources, ...optionList];
+        return;
       }
-    });
+      const exprItem = expressionItem(trimmed);
+      qp.items = [exprItem, { label: "", kind: vscode.QuickPickItemKind.Separator }, ...sources, ...optionList];
+      qp.activeItems = [exprItem];
+    };
+
+    qp.onDidChangeValue(render);
 
     qp.onDidAccept(() => {
       const selected = qp.activeItems[0];
@@ -477,7 +482,7 @@ async function pickChoiceFromItems(options: {
       if (item?.choice || item?.action) {
         resolved = true;
         qp.dispose();
-        resolve(item);
+        resolve({ item, value: qp.value });
       }
     });
 
@@ -488,7 +493,21 @@ async function pickChoiceFromItems(options: {
       }
     });
 
+    qp.value = options.initialValue ?? "";
+    render();
+    qp.busy = true;
     qp.show();
+
+    void Promise.all([
+      Promise.resolve(options.localMolds).catch(() => undefined),
+      Promise.resolve(options.molds).catch(() => [] as MoldItem[]),
+    ]).then(([loadedLocal, loadedMolds]) => {
+      if (resolved) return;
+      localMolds = loadedLocal;
+      molds = loadedMolds;
+      qp.busy = false;
+      render();
+    });
   });
 }
 
@@ -553,23 +572,29 @@ async function pickShapeFormats(
 }
 
 export async function pickMoldOrExpressionNew(
-  localMolds?: LocalMoldNode[],
+  localMolds?: MaybePromise<LocalMoldNode[] | undefined>,
   detectedFormat?: string,
+  initialValue?: string,
 ): Promise<PickResult | undefined> {
   const config = vscode.workspace.getConfiguration("fimod.shape");
   let previewEnabled = config.get<boolean>("preview", true);
   let format: ShapeFormatSelection = {};
-  const molds = await listMolds();
+  const molds = listMolds();
+  let value = initialValue;
 
   while (true) {
-    const item = await pickChoiceFromItems({
+    const outcome = await pickChoiceFromItems({
       title: `Fimod: Shape · Formats ${formatLabel(format, detectedFormat)} · Preview ${previewEnabled ? "on" : "off"}`,
-      placeholder: "Change options, select a mold, or type a Python expression",
-      prefixItems: optionItems(previewEnabled, format, detectedFormat),
+      placeholder: "Select a mold, type a Python expression, or change options below",
+      optionItems: optionItems(previewEnabled, format, detectedFormat),
       localMolds,
       molds,
+      initialValue: value,
     });
-    if (!item) return undefined;
+    if (!outcome) return undefined;
+    const { item } = outcome;
+    // Keep what the user typed when they only changed an option.
+    value = outcome.value;
 
     if (item.action === "preview") {
       previewEnabled = !previewEnabled;
@@ -596,7 +621,7 @@ export async function pickMoldOrExpressionNew(
 }
 
 export async function pickMoldOrExpressionWizard(
-  localMolds?: LocalMoldNode[],
+  localMolds?: MaybePromise<LocalMoldNode[] | undefined>,
   detectedFormat?: string,
 ): Promise<PickResult | undefined> {
   const config = vscode.workspace.getConfiguration("fimod.shape");
@@ -626,12 +651,13 @@ export async function pickMoldOrExpressionWizard(
   );
   if (!previewPick) return undefined;
 
-  const item = await pickChoiceFromItems({
+  const outcome = await pickChoiceFromItems({
     title: `Fimod: Shape Wizard · Formats ${formatLabel(format, detectedFormat)}`,
     placeholder: "Select a mold, or type a Python expression",
     localMolds,
-    molds: await listMolds(),
+    molds: listMolds(),
   });
+  const item = outcome?.item;
   if (!item?.choice) return undefined;
 
   rememberChoice(item.choice);

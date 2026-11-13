@@ -4,7 +4,7 @@ import { disposeStatusBar, initStatusBar, refreshVersion } from "./statusBar.js"
 import { ensureBinary, downloadBinary, checkForUpdates } from "./binary.js";
 import { shape, previewProvider, setLocalMoldsTree } from "./shape.js";
 import type { ShapeOptions } from "./shape.js";
-import { initHistory } from "./moldPicker.js";
+import { initHistory, rememberChoice, type PickResult } from "./moldPicker.js";
 import { createRegistryTree } from "./registryTree.js";
 import { createLocalMoldsTree } from "./localMoldsTree.js";
 import { registerCommands } from "./commands.js";
@@ -17,6 +17,7 @@ export interface FimodExtensionApi {
     claymation: ClaymationTestingApi;
     moldDetail: MoldDetailTestingApi;
     playground: PlaygroundTestingApi;
+    shape: { rememberChoice(choice: PickResult["choice"]): void };
   };
 }
 
@@ -80,6 +81,7 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
           claymation: createClaymationTestingApi(),
           moldDetail: createMoldDetailTestingApi(),
           playground: createPlaygroundTestingApi(),
+          shape: { rememberChoice },
         },
       }
     : {};

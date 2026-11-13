@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { mkdtemp, access, rm } from "node:fs/promises";
 import { shape } from "../../shape.js";
+import type { FimodExtensionApi } from "../../extension.js";
 
 suite("Shape document protection", () => {
   suiteSetup(async () => {
@@ -51,6 +52,51 @@ suite("Shape document protection", () => {
     try {
       await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false, chooseFormats: false });
       assert.strictEqual(doc.getText(), '{\n  "value": 1\n}');
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
+  });
+});
+
+suite("Shape picker", () => {
+  let testing: NonNullable<FimodExtensionApi["testing"]>;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  suiteSetup(async () => {
+    const api = await vscode.extensions.getExtension<FimodExtensionApi>("pytgaen.fimod-vscode")!.activate();
+    assert.ok(api.testing, "Testing API not available");
+    testing = api.testing;
+    await vscode.workspace
+      .getConfiguration("fimod.shape")
+      .update("preview", false, vscode.ConfigurationTarget.Workspace);
+  });
+
+  suiteTeardown(async () => {
+    await vscode.workspace
+      .getConfiguration("fimod.shape")
+      .update("preview", undefined, vscode.ConfigurationTarget.Workspace);
+  });
+
+  teardown(() => {
+    delete process.env.FAKE_FIMOD_LIST_DELAY_MS;
+    delete process.env.FAKE_FIMOD_ECHO_TRANSFORM;
+  });
+
+  test("opens before the mold list arrives and puts the last choice first", async () => {
+    await vscode.commands.executeCommand("fimod.registryRefresh");
+    testing.shape.rememberChoice({ type: "expression", expr: "data['value']" });
+    process.env.FAKE_FIMOD_LIST_DELAY_MS = "3000";
+    process.env.FAKE_FIMOD_ECHO_TRANSFORM = "1";
+    const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
+    await vscode.window.showTextDocument(doc);
+    try {
+      const started = Date.now();
+      const pending = vscode.commands.executeCommand("fimod.shape");
+      await sleep(400);
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await pending;
+      assert.ok(Date.now() - started < 2500, "The picker should not wait for the mold list");
+      assert.match(doc.getText(), /"__transform": "expr:data\['value'\]"/);
     } finally {
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     }

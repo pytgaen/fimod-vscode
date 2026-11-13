@@ -73,7 +73,8 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     documentUri.scheme === "file" ? documentUri.fsPath : undefined,
   );
 
-  const localMolds = localMoldsTreeProvider ? await localMoldsTreeProvider.getChildren() : [];
+  // Not awaited: the picker opens at once and lists workspace molds when the scan ends.
+  const localMolds = localMoldsTreeProvider ? localMoldsTreeProvider.getChildren() : [];
   const pick = options?.choice
     ? {
         choice: options.choice,
@@ -86,7 +87,7 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
       ? await pickMoldOrExpressionNew(localMolds, detected)
       : options?.picker === "wizard"
         ? await pickMoldOrExpressionWizard(localMolds, detected)
-        : await pickMoldOrExpression(localMolds, detected);
+        : await pickMoldOrExpression(await localMolds, detected);
   if (!pick) {
     return;
   }
