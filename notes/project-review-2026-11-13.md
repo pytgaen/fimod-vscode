@@ -2,7 +2,7 @@
 
 Date: 2026-11-13
 
-Last updated: 2026-11-13, after the Shape work and the clean-up batch on `fix/review-findings`
+Last updated: 2026-11-13, after the Shape, clean-up and Playground work on `fix/review-findings`
 
 ## Scope
 
@@ -44,15 +44,16 @@ Three high-severity bugs and one real performance problem on large outputs were 
 
 Work done on branch `fix/review-findings`, created from `13abaf2`. Nothing has been pushed.
 
-| Commit                 | Content                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------- |
-| `a05f197`              | Dependency update, CI and release workflows on Node 22                                                  |
-| `fc03a19`              | Fixes for the eight bugs listed under [Bugs](#bugs), with tests and a realistic fake CLI                |
-| `ad2e81f`              | This note                                                                                               |
-| `d545269`              | The managed binary becomes fimod's fast build                                                           |
-| `fa68c2b`              | First resolution status in this note                                                                    |
-| `0d7e072` to `052a0be` | Shape: immediate picker, expression editing, argument prompts, apply from the diff, indentation, docs   |
-| Clean-up batch         | Remembered download refusal, duplicate Shape commands and setting removed, Dependabot rule, this update |
+| Commit                 | Content                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| `a05f197`              | Dependency update, CI and release workflows on Node 22                                                |
+| `fc03a19`              | Fixes for the eight bugs listed under [Bugs](#bugs), with tests and a realistic fake CLI              |
+| `ad2e81f`              | This note                                                                                             |
+| `d545269`              | The managed binary becomes fimod's fast build                                                         |
+| `fa68c2b`              | First resolution status in this note                                                                  |
+| `0d7e072` to `052a0be` | Shape: immediate picker, expression editing, argument prompts, apply from the diff, indentation, docs |
+| `b978436` to `4762d0c` | Clean-up: remembered download refusal, duplicates removed, Dependabot rule, this note                 |
+| `9bf589f` to `badaff6` | Playground: large outputs, open in editor and search, editing keys, mold messages, docs               |
 
 ### Dependencies (`a05f197`)
 
@@ -98,11 +99,24 @@ One commit per change, each with tests:
 
 The two clicks inside notifications and the picker (Edit Expression, the edit button) are not reachable from automated tests and were not checked by hand.
 
-### Clean-up batch
+### Clean-up (`b978436` to `4762d0c`)
 
-- **Download refusal remembered**: cancelling the "Fimod binary not found" prompt stops it from returning in every window; the status bar still offers the download. The refusal is forgotten once a binary is found or installed.
-- **Duplicates removed**: `fimod.shapeNew`, `fimod.shapeWizard` and its picker, the second format picker, the title-bar toggles left in the Playground picker, and the `fimod.shape.formatDetection` setting, which had no effect.
-- **Dependabot**: the 11 open Dependabot pull requests were closed and their branches deleted, all covered by `a05f197`. A rule now ignores `@types/vscode`, pinned to `engines.vscode`.
+- **Download refusal remembered** (`b978436`): cancelling the "Fimod binary not found" prompt stops it from returning in every window; the status bar still offers the download. The refusal is forgotten once a binary is found or installed.
+- **Duplicates removed** (`2760b26`): `fimod.shapeNew`, `fimod.shapeWizard` and its picker, the second format picker, the title-bar toggles left in the Playground picker, and the `fimod.shape.formatDetection` setting, which had no effect.
+- **Dependabot** (`49f8ee5`): the 11 open Dependabot pull requests were closed and their branches deleted, all covered by `a05f197`. A rule now ignores `@types/vscode`, pinned to `engines.vscode`.
+
+### Playground (`9bf589f` to `badaff6`)
+
+- **Large outputs** (`9bf589f`): above 256 KB the output is shown as plain text with a notice, instead of freezing the panel in highlight.js. A 1 MB output now renders in about 20 ms.
+- **Open in Editor and search** (`e0f16cc`): the output opens in an untitled editor with the matching language; Ctrl+F searches the panel.
+- **Editing keys** (`34aca81`): Tab and Shift+Tab indent and outdent, Escape then Tab leaves the field, Ctrl+Enter sends pending edits and runs.
+- **Mold messages** (`7ec9c4e`): the `msg_*` and debug lines of a successful run appear in a collapsible Messages list, in live and manual modes. `print()` cannot appear there: outside watch mode fimod writes it to stdout.
+- **Tab switch** (`34a0a81`): the suspected loss of content is not real; the panel keeps its output when hidden behind another tab. A test now covers it.
+- **Docs** (`badaff6`): the Playground guide describes the changes.
+
+Two test-infrastructure defects surfaced on the way. The fake CLI exited before flushing stdout, which truncated outputs above 64 KB; it now waits for the write. An escaped newline broke the generated webview script silently; a unit test now checks that the script parses.
+
+Ctrl+F and the click on the Open in Editor button are not covered by automated tests.
 
 ## Claymation
 
@@ -154,14 +168,14 @@ The CLI evaluation note lists as a strength that an AI writes Python more reliab
 - **Conversion.** The CLI roadmap calls format conversion the entry point of the product, yet Shape can only replace in place (`src/shape.ts:180-182`). Converting JSON to YAML leaves YAML inside a `.json` file.
 - **Vocabulary.** The CLI says "registry"; the extension says "source" inside a view named "Registry Molds". "Run Mold…" is in fact Shape preceded by a file dialog, and it modifies the chosen file (`src/commands.ts:172-182`).
 - **Stale documentation.** `README.md` and `docs/usage.md` describe title-bar toggle buttons that the current Shape picker no longer has. _Fixed in `052a0be`._
-- **Leftovers.** `fimod.shape` and `fimod.shapeNew` are identical (`src/extension.ts:34-39`), `src/moldPicker.ts` still carries three picker variants, and two different format pickers exist. _Removed in the clean-up batch._
-- **Dead setting.** `fimod.shape.formatDetection: manual` is ignored by the current picker (`src/moldPicker.ts:541-582`). _Setting removed in the clean-up batch._
+- **Leftovers.** `fimod.shape` and `fimod.shapeNew` are identical (`src/extension.ts:34-39`), `src/moldPicker.ts` still carries three picker variants, and two different format pickers exist. _Removed in `2760b26`._
+- **Dead setting.** `fimod.shape.formatDetection: manual` is ignored by the current picker (`src/moldPicker.ts:541-582`). _Setting removed in `2760b26`._
 
 ### Discoverability
 
 - `Ctrl+Shift+M` is VS Code's default shortcut for the Problems panel. The extension takes it whenever the editor has focus.
 - There is no first-run walkthrough. After installation the user sees an icon and a download prompt, with no example to try.
-- The extension activates on `onStartupFinished` (`package.json:36-38`) and `ensureBinary` does not remember a refusal (`src/binary.ts:429-470`). Without a binary, the download prompt returns in every window, even in an unrelated project. _The refusal is remembered since the clean-up batch._
+- The extension activates on `onStartupFinished` (`package.json:36-38`) and `ensureBinary` does not remember a refusal (`src/binary.ts:429-470`). Without a binary, the download prompt returns in every window, even in an unrelated project. _The refusal is remembered since `b978436`._
 - A mold file open in the editor signals nothing: there is no button to run or test it.
 - Several CLI capabilities are not surfaced: chaining, CSV options, HTTP input, and arguments in Shape.
 
@@ -183,12 +197,12 @@ What works: the edit stays undoable, the document version is re-checked before a
 
 ### Playground
 
-- **Tab leaves the field instead of indenting.** There is no keyboard handler, so a multi-line `def transform` is indented by hand, and no `Ctrl+Enter` runs the transform.
-- **Mold messages are invisible.** On a successful run only stdout is returned (`src/playgroundEngine.ts:31-41`), so `msg_info`, `print` and the Debug checkbox show nothing in the panel.
-- **The output cannot be searched**, and it can only be copied or saved, not opened in an editor.
+- **Tab leaves the field instead of indenting.** There is no keyboard handler, so a multi-line `def transform` is indented by hand, and no `Ctrl+Enter` runs the transform. _Fixed in `34aca81`._
+- **Mold messages are invisible.** On a successful run only stdout is returned (`src/playgroundEngine.ts:31-41`), so `msg_info`, `print` and the Debug checkbox show nothing in the panel. _Fixed in `7ec9c4e` for `msg_*` and debug output; `print()` goes to stdout outside watch mode._
+- **The output cannot be searched**, and it can only be copied or saved, not opened in an editor. _Fixed in `e0f16cc`._
 - **Input and output sit side by side** in a panel that itself opens beside the editor, which leaves each about a quarter of the window.
 - **Arguments are free text** (`key=value` lines), although the mold's declared arguments are known.
-- **State may be lost on a tab switch.** The panel content is not retained when hidden, and no state is re-sent when it returns (`src/playgroundPanel.ts:201-207`). Mold Detail opens in the same column, so this would be common. To confirm.
+- **State may be lost on a tab switch.** The panel content is not retained when hidden, and no state is re-sent when it returns (`src/playgroundPanel.ts:201-207`). Mold Detail opens in the same column, so this would be common. To confirm. _Not confirmed: a test in `34a0a81` shows the output survives a tab switch without a rerun._
 
 What works: the last valid output stays visible after an error, empty states pulse the next action, and live mode uses a single `--watch` process.
 
@@ -221,7 +235,7 @@ All fixes are in `fc03a19`. The fake CLI used by the tests hid two of these. `te
 | Every call to the standard binary pays its start-up cost. The managed binary is the UPX-packed standard build (`src/binary.ts:296`). _Fixed for the managed binary in `d545269`._ | Measured: 210 to 400 ms for `fimod --version`, against 4 to 8 ms for `fimod-fast`.                   |
 | The Shape picker appears only after the workspace mold scan and `fimod mold list` (`src/shape.ts:71`, `src/moldPicker.ts:548`). _Fixed in `0d7e072`._                             | Read in code: two fimod launches on first use, with no indicator.                                    |
 | Two or three `fimod --version` calls run at every window start-up and share no cache.                                                                                             | Read in code.                                                                                        |
-| Playground output is highlighted in one synchronous pass with no size limit (`src/playgroundView.ts:295-303`).                                                                    | Measured in Node: 0.7 s for 1.2 MB, 3.3 s for 6.3 MB, 31 s for 25 MB. The panel is frozen meanwhile. |
+| Playground output is highlighted in one synchronous pass with no size limit (`src/playgroundView.ts:295-303`). _Fixed in `9bf589f`._                                              | Measured in Node: 0.7 s for 1.2 MB, 3.3 s for 6.3 MB, 31 s for 25 MB. The panel is frozen meanwhile. |
 | Every edit sends the whole input text back to the panel (`src/playgroundPanel.ts:322-326`).                                                                                       | Read in code: negligible for kilobytes, heavy for megabytes.                                         |
 | The stderr buffer of live mode grows for the whole session (`src/playgroundWatch.ts:173-181`).                                                                                    | Read in code.                                                                                        |
 | Shape output is capped at 24 MB while input goes through stdin up to 20 MB (`src/fimod.ts:163`, `src/shape.ts:17`).                                                               | Read in code: a compact 15 MB JSON, re-indented, can exceed the cap.                                 |
@@ -248,7 +262,7 @@ Decided:
 - The managed binary is `fimod-fast`, with no setting and no migration (`d545269`).
 - A saved mold runs from its real path; unsaved edits use a temporary copy (`fc03a19`).
 - Apply and Discard live in the diff title bar (`a423896`); argument values are remembered per mold (`68fa289`).
-- The duplicate Shape commands and the `fimod.shape.formatDetection` setting are removed (clean-up batch).
+- The duplicate Shape commands and the `fimod.shape.formatDetection` setting are removed (`2760b26`).
 
 Still open:
 
@@ -262,11 +276,11 @@ Still open:
 1. Push the branch and release the security fixes. _Open._
 2. Fix the three high-severity bugs and the message-level pattern. _Done in `fc03a19`, with the five other bugs._
 3. Make Shape reliable: argument prompts, the real cause in the error toast, a re-editable expression, a non-blocking apply action, history first, re-indentation of a selection. _Done: error toast in `fc03a19`, the rest in `0d7e072` to `3b4e369`._
-4. Reduce latency: `fimod-fast` for the managed binary, open the picker immediately, remember a refused download. _Done: `d545269`, `0d7e072` and the clean-up batch._
+4. Reduce latency: `fimod-fast` for the managed binary, open the picker immediately, remember a refused download. _Done: `d545269`, `0d7e072` and `b978436`._
 5. Add a contract test against the real binary.
 6. In the CLI, add machine-readable `mold test` output; then build Test Explorer and diagnostics on it.
 7. Build the writing workflow: save as mold, freeze as test.
-8. Improve Playground editing: Tab, `Ctrl+Enter`, a messages area, search, and a size guard on highlighting.
+8. Improve Playground editing: Tab, `Ctrl+Enter`, a messages area, search, and a size guard on highlighting. _Done in `9bf589f` to `badaff6`._
 
 ## Limits of this review
 
