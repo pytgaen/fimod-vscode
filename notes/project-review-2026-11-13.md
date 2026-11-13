@@ -2,7 +2,7 @@
 
 Date: 2026-11-13
 
-Last updated: 2026-11-13, after the Shape, clean-up and Playground work on `fix/review-findings`
+Last updated: 2026-11-13, after the Shape, clean-up, Playground and contract work on `fix/review-findings`
 
 ## Scope
 
@@ -54,6 +54,7 @@ Work done on branch `fix/review-findings`, created from `13abaf2`. Nothing has b
 | `0d7e072` to `052a0be` | Shape: immediate picker, expression editing, argument prompts, apply from the diff, indentation, docs |
 | `b978436` to `4762d0c` | Clean-up: remembered download refusal, duplicates removed, Dependabot rule, this note                 |
 | `9bf589f` to `badaff6` | Playground: large outputs, open in editor and search, editing keys, mold messages, docs               |
+| `12471f8` to `8da264c` | Contract suite against a real fimod, and the two mismatches it found                                  |
 
 ### Dependencies (`a05f197`)
 
@@ -117,6 +118,15 @@ The two clicks inside notifications and the picker (Edit Expression, the edit bu
 Two test-infrastructure defects surfaced on the way. The fake CLI exited before flushing stdout, which truncated outputs above 64 KB; it now waits for the write. An escaped newline broke the generated webview script silently; a unit test now checks that the script parses.
 
 Ctrl+F and the click on the Open in Editor button are not covered by automated tests.
+
+### Contract with the real CLI (`12471f8` to `8da264c`)
+
+`npm run test:contract` runs the extension's own parsing against a real fimod, taken from `PATH` or `FIMOD_CONTRACT_BINARY`. It uses an isolated `HOME` and cache with a local registry, so it reads no user configuration and needs no network. It checks the version, `registry list`, `mold list`, `mold show` with typed arguments, stderr prefixes and error causes, watch-mode messages, and every format the extension offers. `npm test` skips it and keeps using the fake CLI; CI does not run it yet, by maintainer decision.
+
+It passes against fimod 0.12.1 and 0.8.0; 0.7.0, the declared minimum, was not tried. It found two mismatches, both fixed:
+
+- **`raw` format** (`12471f8`): Shape and the Playground offered it, but fimod rejects it with `-e` and `-m` and refuses it as input. It is no longer offered.
+- **Registry priority** (`03bb942`): `registry list` omits `priority` until one is set. Sources without one now sort last and show "not set" instead of "undefined".
 
 ## Claymation
 
@@ -253,7 +263,7 @@ Several improvements need the CLI to move first, or already have what they need 
 - **Registry mold source.** `fimod mold show` returns `"source_path": null` for a GitHub registry mold. Showing its source in Mold Detail needs the CLI to expose a source location.
 - **Stubs for built-ins.** None exist. They should come from the CLI so that the list has one owner.
 - **A faster binary.** Releases already ship `fimod-fast-<tag>-<triple>` archives without UPX. The binary inside is named `fimod-fast`. _Adopted in `d545269`._
-- **Version drift.** The extension requires 0.7.0 and, according to the August note, its real-binary tests ran on 0.8.0. The CLI is at 0.13.0, with a breaking 0.12. A contract test against the real binary (`mold list`, `mold show`, `registry list`, stderr prefixes) would catch this class of defect.
+- **Version drift.** The extension requires 0.7.0 and, according to the August note, its real-binary tests ran on 0.8.0. The CLI is at 0.13.0, with a breaking 0.12. A contract test against the real binary (`mold list`, `mold show`, `registry list`, stderr prefixes) would catch this class of defect. _Added in `8da264c`; it passes against 0.12.1 and 0.8.0._
 
 ## Decisions for the maintainer
 
@@ -277,7 +287,7 @@ Still open:
 2. Fix the three high-severity bugs and the message-level pattern. _Done in `fc03a19`, with the five other bugs._
 3. Make Shape reliable: argument prompts, the real cause in the error toast, a re-editable expression, a non-blocking apply action, history first, re-indentation of a selection. _Done: error toast in `fc03a19`, the rest in `0d7e072` to `3b4e369`._
 4. Reduce latency: `fimod-fast` for the managed binary, open the picker immediately, remember a refused download. _Done: `d545269`, `0d7e072` and `b978436`._
-5. Add a contract test against the real binary.
+5. Add a contract test against the real binary. _Done in `8da264c`._
 6. In the CLI, add machine-readable `mold test` output; then build Test Explorer and diagnostics on it.
 7. Build the writing workflow: save as mold, freeze as test.
 8. Improve Playground editing: Tab, `Ctrl+Enter`, a messages area, search, and a size guard on highlighting. _Done in `9bf589f` to `badaff6`._
