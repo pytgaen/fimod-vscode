@@ -21,6 +21,9 @@ import {
 import { refreshVersion } from "./statusBar.js";
 import { configuredBinaryDownloadLimits, configuredHttpOptions, type BinaryDownloadLimits } from "./httpSettings.js";
 
+/** globalState key: the user declined the managed-binary download prompt. */
+const DOWNLOAD_DECLINED_KEY = "fimod.binary.downloadDeclined";
+
 const REPO = "pytgaen/fimod";
 const RELEASES_BASE = `https://github.com/${REPO}/releases`;
 
@@ -363,6 +366,7 @@ export async function downloadBinary(ctx: vscode.ExtensionContext, version?: str
         }
 
         invalidateFimodVersionGuard();
+        await ctx.globalState.update(DOWNLOAD_DECLINED_KEY, undefined);
         out.appendLine(`[binary] installed to ${finalPath}`);
         void promptRegistrySetup();
         return finalPath;
@@ -454,23 +458,37 @@ export async function checkForUpdates(ctx: vscode.ExtensionContext): Promise<voi
   }
 }
 
+export interface EnsureBinaryOptions {
+  isOnPath?: () => Promise<boolean>;
+}
+
 /**
  * Ensures a fimod binary is available. Returns true if available (configured,
  * managed, or on PATH), false if the user declined or the platform is unsupported.
+ *
+ * A declined download is remembered, so the prompt does not come back in every
+ * window. The status bar keeps signalling the missing binary and offers the
+ * download on click. The refusal is forgotten once a binary is found or installed.
  */
-export async function ensureBinary(ctx: vscode.ExtensionContext): Promise<boolean> {
+export async function ensureBinary(ctx: vscode.ExtensionContext, options: EnsureBinaryOptions = {}): Promise<boolean> {
   const configured = vscode.workspace.getConfiguration("fimod").get<string>("binaryPath");
   let source: "configured" | "managed" | "path" | undefined;
   if (configured) {
     source = "configured";
   } else if (managedBinaryExists(ctx)) {
     source = "managed";
-  } else if (await isOnPath()) {
+  } else if (await (options.isOnPath ?? isOnPath)()) {
     source = "path";
   }
 
   if (source) {
+    await ctx.globalState.update(DOWNLOAD_DECLINED_KEY, undefined);
     return await ensureMinimumVersion(ctx, source);
+  }
+
+  if (ctx.globalState.get<boolean>(DOWNLOAD_DECLINED_KEY, false)) {
+    getOutputChannel().appendLine("[binary] fimod not found; download previously declined, not prompting again");
+    return false;
   }
 
   const target = detectTarget();
@@ -484,6 +502,7 @@ export async function ensureBinary(ctx: vscode.ExtensionContext): Promise<boolea
 
   const choice = await vscode.window.showInformationMessage(msg, { modal: false }, ...items);
   if (!choice || choice.title === "Cancel") {
+    await ctx.globalState.update(DOWNLOAD_DECLINED_KEY, true);
     return false;
   }
   if (choice.title === "Configure path") {

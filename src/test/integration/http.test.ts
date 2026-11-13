@@ -9,6 +9,7 @@ import * as tar from "tar";
 import {
   createDownloadWorkDir,
   detectTarget,
+  ensureBinary,
   downloadToFile,
   extractManagedBinary,
   managedAssetName,
@@ -199,5 +200,57 @@ suite("managed fast build", () => {
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }
+  });
+});
+
+suite("declined binary download", () => {
+  function memoryMemento(initial: Record<string, unknown> = {}): vscode.Memento {
+    const values = new Map<string, unknown>(Object.entries(initial));
+    return {
+      keys: () => [...values.keys()],
+      get: <T>(key: string, defaultValue?: T) => (values.has(key) ? (values.get(key) as T) : defaultValue),
+      update: async (key: string, value: unknown) => {
+        if (value === undefined) values.delete(key);
+        else values.set(key, value);
+      },
+    } as vscode.Memento;
+  }
+
+  async function withContext(declined: boolean, run: (ctx: vscode.ExtensionContext) => Promise<void>): Promise<void> {
+    const storage = await mkdtemp(path.join(os.tmpdir(), "fimod-declined-"));
+    const ctx = {
+      globalState: memoryMemento(declined ? { "fimod.binary.downloadDeclined": true } : {}),
+      globalStorageUri: vscode.Uri.file(storage),
+    } as unknown as vscode.ExtensionContext;
+    try {
+      await run(ctx);
+    } finally {
+      await rm(storage, { recursive: true, force: true });
+    }
+  }
+
+  test("does not prompt again once the download was declined", async () => {
+    const config = vscode.workspace.getConfiguration("fimod");
+    const previous = config.inspect<string>("binaryPath")?.workspaceValue;
+    await config.update("binaryPath", "", vscode.ConfigurationTarget.Workspace);
+    try {
+      await withContext(true, async (ctx) => {
+        // A prompt would never resolve in a test, so a timely result proves there was none.
+        const result = await Promise.race([
+          ensureBinary(ctx, { isOnPath: async () => false }),
+          new Promise<string>((resolve) => setTimeout(() => resolve("prompted"), 3_000)),
+        ]);
+        assert.strictEqual(result, false);
+      });
+    } finally {
+      await config.update("binaryPath", previous, vscode.ConfigurationTarget.Workspace);
+    }
+  });
+
+  test("forgets the refusal once a binary is available", async () => {
+    await withContext(true, async (ctx) => {
+      assert.strictEqual(await ensureBinary(ctx), true);
+      assert.strictEqual(ctx.globalState.get("fimod.binary.downloadDeclined"), undefined);
+    });
   });
 });

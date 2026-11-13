@@ -8,7 +8,7 @@ The extension needs the `fimod` CLI. It looks for a managed binary, then a binar
 
 Fixes:
 
-- run `Fimod: Download / Update Binary`
+- run `Fimod: Download / Update Binary`, or click `fimod: not found` in the status bar; once you cancel the download prompt it is not shown again
 - install `fimod` manually and make sure it is on `PATH`
 - set an explicit path:
 
