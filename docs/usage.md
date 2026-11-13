@@ -39,6 +39,7 @@ The prompt shows the declared type, whether the argument is required, and its de
 With preview on, Shape opens a diff of the selection or file. The diff stays scrollable while you read it:
 
 - **✓ Apply** in the diff title bar writes the result to the document.
+- **⊕ Save to New File**, offered when the output format differs from the input (JSON to YAML, for example), writes the result to a new file next to the source, named after it, and leaves the document unchanged.
 - **✗ Discard**, or closing the diff, leaves the document unchanged.
 
 Both actions are also in the Command Palette while a preview is open.

@@ -85,12 +85,22 @@ suite("extension manifest ergonomics", () => {
   test("offers Shape preview decisions only while a preview is open", () => {
     const manifest = readManifest();
     const when = "fimod.shapePreviewActive && resourceScheme == fimod-preview";
+    const convertWhen = "fimod.shapePreviewActive && fimod.shapePreviewConverts && resourceScheme == fimod-preview";
     assert.deepStrictEqual(
       manifest.contributes.menus["editor/title"].map((entry) => [entry.command, entry.when]),
       [
         ["fimod.shapeApply", when],
+        ["fimod.shapeSaveToNewFile", convertWhen],
         ["fimod.shapeDiscard", when],
       ],
+    );
+    assert.ok(
+      manifest.contributes.menus.commandPalette.some(
+        (entry) =>
+          entry.command === "fimod.shapeSaveToNewFile" &&
+          entry.when === "fimod.shapePreviewActive && fimod.shapePreviewConverts",
+      ),
+      "Save to New File should only appear in the Command Palette while a converting preview is open",
     );
     for (const command of ["fimod.shapeApply", "fimod.shapeDiscard"]) {
       assert.ok(

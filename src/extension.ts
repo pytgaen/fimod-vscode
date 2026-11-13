@@ -2,7 +2,13 @@ import * as vscode from "vscode";
 import { initOutputChannel, getOutputChannel, setExtensionContext } from "./fimod.js";
 import { disposeStatusBar, initStatusBar, refreshVersion } from "./statusBar.js";
 import { ensureBinary, downloadBinary, checkForUpdates } from "./binary.js";
-import { shape, previewProvider, resolveShapePreview, setLocalMoldsTree } from "./shape.js";
+import {
+  shape,
+  previewProvider,
+  resolveShapePreview,
+  setLocalMoldsTree,
+  setShapeSaveDialogForTesting,
+} from "./shape.js";
 import type { ShapeOptions } from "./shape.js";
 import { initHistory, rememberChoice, type PickResult } from "./moldPicker.js";
 import { initMoldArgMemory } from "./moldArgsPrompt.js";
@@ -18,7 +24,10 @@ export interface FimodExtensionApi {
     claymation: ClaymationTestingApi;
     moldDetail: MoldDetailTestingApi;
     playground: PlaygroundTestingApi;
-    shape: { rememberChoice(choice: PickResult["choice"]): void };
+    shape: {
+      rememberChoice(choice: PickResult["choice"]): void;
+      setSaveDialog(choose: (() => Promise<vscode.Uri | undefined>) | undefined): void;
+    };
   };
 }
 
@@ -37,8 +46,9 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
     vscode.commands.registerCommand("fimod.shape", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
       shape(fileUri, options),
     ),
-    vscode.commands.registerCommand("fimod.shapeApply", () => resolveShapePreview(true)),
-    vscode.commands.registerCommand("fimod.shapeDiscard", () => resolveShapePreview(false)),
+    vscode.commands.registerCommand("fimod.shapeApply", () => resolveShapePreview("apply")),
+    vscode.commands.registerCommand("fimod.shapeSaveToNewFile", () => resolveShapePreview("newFile")),
+    vscode.commands.registerCommand("fimod.shapeDiscard", () => resolveShapePreview("discard")),
     vscode.commands.registerCommand("fimod.downloadBinary", async () => {
       try {
         await downloadBinary(ctx);
@@ -79,7 +89,7 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
           claymation: createClaymationTestingApi(),
           moldDetail: createMoldDetailTestingApi(),
           playground: createPlaygroundTestingApi(),
-          shape: { rememberChoice },
+          shape: { rememberChoice, setSaveDialog: setShapeSaveDialogForTesting },
         },
       }
     : {};

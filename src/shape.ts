@@ -3,7 +3,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { formatFimodErrorMessage, getOutputChannel, logStderr, runFimod, type FimodResult } from "./fimod.js";
-import { detectFormat } from "./formatDetect.js";
+import { detectFormat, fileExtensionForFormat } from "./formatDetect.js";
 import { pickShapeChoice, type PickResult } from "./moldPicker.js";
 import { buildShapeArgs } from "./fimodArgs.js";
 import { promptMoldArgs } from "./moldArgsPrompt.js";
@@ -21,13 +21,45 @@ export const previewProvider: vscode.TextDocumentContentProvider = {
 };
 
 const PREVIEW_CONTEXT_KEY = "fimod.shapePreviewActive";
+const PREVIEW_CONVERTS_CONTEXT_KEY = "fimod.shapePreviewConverts";
+
+/** What the user chose in the preview diff. */
+export type PreviewDecision = "apply" | "newFile" | "discard";
 
 let previewCounter = 0;
-let pendingPreview: { settle(apply: boolean): void } | undefined;
+let pendingPreview: { settle(decision: PreviewDecision): void; offersNewFile: boolean } | undefined;
 
-/** Resolve the open Shape preview: called by the ✓ Apply and ✗ Discard title-bar actions. */
-export function resolveShapePreview(apply: boolean): void {
-  pendingPreview?.settle(apply);
+/** Resolve the open Shape preview: called by the title-bar actions of the diff. */
+export function resolveShapePreview(decision: PreviewDecision): void {
+  if (!pendingPreview) return;
+  if (decision === "newFile" && !pendingPreview.offersNewFile) return;
+  pendingPreview.settle(decision);
+}
+
+let saveDialogForTesting: (() => Promise<vscode.Uri | undefined>) | undefined;
+
+/** Replace the save dialog of "Save to New File" (tests only: a native dialog cannot be answered). */
+export function setShapeSaveDialogForTesting(choose: (() => Promise<vscode.Uri | undefined>) | undefined): void {
+  saveDialogForTesting = choose;
+}
+
+/**
+ * Write a converted result to a new file next to the source, named after it with
+ * the output format's extension, then open it. Cancelling the dialog does nothing.
+ */
+async function saveToNewFile(output: string, outputFormat: string | undefined, source: vscode.Uri): Promise<void> {
+  const name = `${source.scheme === "file" ? path.parse(source.fsPath).name : "shape-output"}.${fileExtensionForFormat(outputFormat)}`;
+  const folder =
+    source.scheme === "file"
+      ? vscode.Uri.file(path.dirname(source.fsPath))
+      : vscode.workspace.workspaceFolders?.[0]?.uri;
+  const defaultUri = folder ? vscode.Uri.joinPath(folder, name) : undefined;
+  const target = saveDialogForTesting
+    ? await saveDialogForTesting()
+    : await vscode.window.showSaveDialog({ defaultUri, saveLabel: "Save Fimod output" });
+  if (!target) return;
+  await vscode.workspace.fs.writeFile(target, Buffer.from(output, "utf-8"));
+  await vscode.window.showTextDocument(target, { preview: false });
 }
 
 function findDiffTab(transformedUri: vscode.Uri): vscode.Tab | undefined {
@@ -42,12 +74,13 @@ function findDiffTab(transformedUri: vscode.Uri): vscode.Tab | undefined {
 }
 
 /**
- * Show the transform as a diff and wait for ✓ Apply or ✗ Discard in its title bar.
- * The diff stays scrollable while the user decides; closing it discards. A new
- * preview discards any previous one still open.
+ * Show the transform as a diff and wait for a decision in its title bar: ✓ Apply,
+ * ✗ Discard, and, when the format changes, ⊕ Save to New File. The diff stays
+ * scrollable while the user decides; closing it discards. A new preview discards
+ * any previous one still open.
  */
-async function reviewInDiff(original: string, transformed: string): Promise<boolean> {
-  pendingPreview?.settle(false);
+async function reviewInDiff(original: string, transformed: string, offersNewFile: boolean): Promise<PreviewDecision> {
+  pendingPreview?.settle("discard");
 
   const id = ++previewCounter;
   const originalUri = vscode.Uri.parse(`fimod-preview:/original-${id}`);
@@ -55,9 +88,9 @@ async function reviewInDiff(original: string, transformed: string): Promise<bool
   previewContents.set(originalUri.path, original);
   previewContents.set(transformedUri.path, transformed);
 
-  let settle!: (apply: boolean) => void;
-  const decision = new Promise<boolean>((resolve) => (settle = resolve));
-  const entry = { settle };
+  let settle!: (decision: PreviewDecision) => void;
+  const decision = new Promise<PreviewDecision>((resolve) => (settle = resolve));
+  const entry = { settle, offersNewFile };
   pendingPreview = entry;
 
   const closeListener = vscode.window.tabGroups.onDidChangeTabs((event) => {
@@ -65,10 +98,11 @@ async function reviewInDiff(original: string, transformed: string): Promise<bool
       (tab) =>
         tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.toString() === transformedUri.toString(),
     );
-    if (closed) settle(false);
+    if (closed) settle("discard");
   });
 
   try {
+    await vscode.commands.executeCommand("setContext", PREVIEW_CONVERTS_CONTEXT_KEY, offersNewFile);
     await vscode.commands.executeCommand("setContext", PREVIEW_CONTEXT_KEY, true);
     await vscode.commands.executeCommand("vscode.diff", originalUri, transformedUri, "Fimod: Preview Transform");
     vscode.window.setStatusBarMessage("$(check) Apply or $(close) Discard from the Fimod preview title bar", decision);
@@ -78,6 +112,7 @@ async function reviewInDiff(original: string, transformed: string): Promise<bool
     if (pendingPreview === entry) {
       pendingPreview = undefined;
       await vscode.commands.executeCommand("setContext", PREVIEW_CONTEXT_KEY, false);
+      await vscode.commands.executeCommand("setContext", PREVIEW_CONVERTS_CONTEXT_KEY, false);
     }
     const tab = findDiffTab(transformedUri);
     if (tab) await vscode.window.tabGroups.close(tab);
@@ -219,6 +254,8 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     output = result.stdout;
   }
 
+  // A new file gets fimod's output as is; the document gets it fitted to the selection.
+  const fileOutput = output;
   if (!text.endsWith("\n") && output.endsWith("\n")) {
     output = output.slice(0, -1);
   }
@@ -226,8 +263,15 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     output = reindentOutput(output, dedented);
   }
 
-  if (pick.preview && !(await reviewInDiff(text, output))) {
-    return;
+  if (pick.preview) {
+    // Replacing a JSON document with YAML in place rarely makes sense: offer a new file.
+    const converts = Boolean(inputFormat && outputFormat && inputFormat !== outputFormat);
+    const decision = await reviewInDiff(text, output, converts);
+    if (decision === "discard") return;
+    if (decision === "newFile") {
+      await saveToNewFile(fileOutput, outputFormat, editor.document.uri);
+      return;
+    }
   }
 
   const activeEditor = await vscode.window.showTextDocument(editor.document, editor.viewColumn);

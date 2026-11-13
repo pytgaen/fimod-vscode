@@ -218,13 +218,17 @@ suite("Shape preview decision", () => {
       .find((tab) => tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.scheme === "fimod-preview");
   }
 
-  async function runWithDecision(decide: (tab: vscode.Tab) => Thenable<unknown>): Promise<vscode.TextDocument> {
+  async function runWithDecision(
+    decide: (tab: vscode.Tab) => Thenable<unknown>,
+    options: { outputFormat?: string } = {},
+  ): Promise<vscode.TextDocument> {
     const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
     await vscode.window.showTextDocument(doc);
     // Through the command, so ✓ and ✗ resolve the extension's own preview.
     const pending = vscode.commands.executeCommand("fimod.shape", undefined, {
       choice: { type: "expression", expr: "data" },
       preview: true,
+      ...options,
     });
     const deadline = Date.now() + 5000;
     let tab = previewTab();
@@ -264,6 +268,47 @@ suite("Shape preview decision", () => {
 
   test("closing the preview without choosing discards", async () => {
     const doc = await runWithDecision((tab) => vscode.window.tabGroups.close(tab));
+    try {
+      assert.strictEqual(doc.getText(), '{"value":1}');
+    } finally {
+      await closeDoc(doc);
+    }
+  });
+
+  test("⊕ Save to New File writes a converted result to a new file and leaves the document unchanged", async () => {
+    const api = await vscode.extensions.getExtension<FimodExtensionApi>("pytgaen.fimod-vscode")!.activate();
+    const dir = await mkdtemp(path.join(os.tmpdir(), "fimod-shape-newfile-"));
+    const target = vscode.Uri.file(path.join(dir, "converted.yaml"));
+    api.testing!.shape.setSaveDialog(async () => target);
+    try {
+      const doc = await runWithDecision(() => vscode.commands.executeCommand("fimod.shapeSaveToNewFile"), {
+        outputFormat: "yaml",
+      });
+      try {
+        assert.strictEqual(doc.getText(), '{"value":1}');
+        // The fake CLI echoes its input as JSON, whatever the output format.
+        assert.strictEqual(
+          Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf-8"),
+          '{\n  "value": 1\n}\n',
+        );
+        assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, target.fsPath);
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      } finally {
+        await closeDoc(doc);
+      }
+    } finally {
+      api.testing!.shape.setSaveDialog(undefined);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("Save to New File is ignored when the format does not change", async () => {
+    const doc = await runWithDecision(async () => {
+      await vscode.commands.executeCommand("fimod.shapeSaveToNewFile");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.ok(previewTab(), "The preview should still be open");
+      await vscode.commands.executeCommand("fimod.shapeDiscard");
+    });
     try {
       assert.strictEqual(doc.getText(), '{"value":1}');
     } finally {

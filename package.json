@@ -84,6 +84,12 @@
         "icon": "$(check)"
       },
       {
+        "command": "fimod.shapeSaveToNewFile",
+        "title": "Save Transform to New File",
+        "category": "Fimod",
+        "icon": "$(new-file)"
+      },
+      {
         "command": "fimod.shapeDiscard",
         "title": "Discard Transform",
         "category": "Fimod",
@@ -212,6 +218,10 @@
           "when": "fimod.shapePreviewActive"
         },
         {
+          "command": "fimod.shapeSaveToNewFile",
+          "when": "fimod.shapePreviewActive && fimod.shapePreviewConverts"
+        },
+        {
           "command": "fimod.shapeDiscard",
           "when": "fimod.shapePreviewActive"
         },
@@ -265,9 +275,14 @@
           "group": "navigation@1"
         },
         {
+          "command": "fimod.shapeSaveToNewFile",
+          "when": "fimod.shapePreviewActive && fimod.shapePreviewConverts && resourceScheme == fimod-preview",
+          "group": "navigation@2"
+        },
+        {
           "command": "fimod.shapeDiscard",
           "when": "fimod.shapePreviewActive && resourceScheme == fimod-preview",
-          "group": "navigation@2"
+          "group": "navigation@3"
         }
       ],
       "fimod.editorSubmenu": [
