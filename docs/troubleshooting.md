@@ -16,6 +16,8 @@ Fixes:
 "fimod.binaryPath": "/path/to/fimod"
 ```
 
+The managed binary is fimod's `fast` build, downloaded from the `fimod-fast-*` release assets. It starts in a few milliseconds, where the UPX-packed standard build takes a few hundred on Linux and Windows; the extension runs fimod for every action, so this keeps the UI responsive. A managed binary installed by an earlier version of the extension switches to the fast build at the next fimod update, or immediately with `Fimod: Download / Update Binary`. A `fimod` found on `PATH` or set with `fimod.binaryPath` is used as is.
+
 ## ⬆️ Fimod Version Is Too Old
 
 Fimod for VS Code requires `fimod` `0.7.0` or newer.

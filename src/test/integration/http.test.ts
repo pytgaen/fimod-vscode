@@ -3,9 +3,16 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AddressInfo } from "node:net";
-import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import * as vscode from "vscode";
-import { createDownloadWorkDir, downloadToFile } from "../../binary.js";
+import * as tar from "tar";
+import {
+  createDownloadWorkDir,
+  detectTarget,
+  downloadToFile,
+  extractManagedBinary,
+  managedAssetName,
+} from "../../binary.js";
 import { configuredBinaryDownloadLimits, configuredHttpOptions } from "../../httpSettings.js";
 
 async function withHttpServer(handler: http.RequestListener, run: (baseUrl: string) => Promise<void>): Promise<void> {
@@ -151,6 +158,46 @@ suite("binary download work directory", () => {
       assert.ok(await exists(workDir));
     } finally {
       await rm(storageRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+suite("managed fast build", () => {
+  test("targets the fast release assets on every supported platform", () => {
+    const cases: [string, string, string, string][] = [
+      ["linux", "x64", "fimod-fast-v0.13.0-x86_64-unknown-linux-musl.tar.gz", "fimod-fast"],
+      ["linux", "arm64", "fimod-fast-v0.13.0-aarch64-unknown-linux-musl.tar.gz", "fimod-fast"],
+      ["darwin", "arm64", "fimod-fast-v0.13.0-aarch64-apple-darwin.tar.gz", "fimod-fast"],
+      ["win32", "x64", "fimod-fast-v0.13.0-x86_64-pc-windows-msvc.zip", "fimod-fast.exe"],
+    ];
+    for (const [platform, arch, asset, archiveBinName] of cases) {
+      const target = detectTarget(platform, arch);
+      assert.ok(target, `${platform}/${arch} should be supported`);
+      assert.strictEqual(managedAssetName("v0.13.0", target), asset);
+      assert.strictEqual(target.archiveBinName, archiveBinName);
+      assert.strictEqual(target.binName, platform === "win32" ? "fimod.exe" : "fimod");
+    }
+    assert.strictEqual(detectTarget("darwin", "x64"), null);
+  });
+
+  test("extracts the fast binary from a release tarball", async () => {
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), "fimod-fast-extract-"));
+    try {
+      const sourceDir = path.join(tempDir, "src");
+      const outDir = path.join(tempDir, "out");
+      await mkdir(sourceDir);
+      await mkdir(outDir);
+      await writeFile(path.join(sourceDir, "fimod-fast"), "binary");
+      const archive = path.join(tempDir, "fimod-fast-v0.13.0-x86_64-unknown-linux-musl.tar.gz");
+      await tar.c({ gzip: true, file: archive, cwd: sourceDir }, ["fimod-fast"]);
+
+      const target = detectTarget("linux", "x64");
+      assert.ok(target);
+      const extracted = await extractManagedBinary(archive, outDir, target);
+      assert.strictEqual(extracted, path.join(outDir, "fimod-fast"));
+      assert.strictEqual(await readFile(extracted, "utf8"), "binary");
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
     }
   });
 });

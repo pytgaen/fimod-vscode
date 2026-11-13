@@ -24,30 +24,54 @@ import { configuredBinaryDownloadLimits, configuredHttpOptions, type BinaryDownl
 const REPO = "pytgaen/fimod";
 const RELEASES_BASE = `https://github.com/${REPO}/releases`;
 
-interface Target {
+/**
+ * The managed binary is fimod's `fast` build: it is not UPX-packed, so each
+ * invocation starts in a few milliseconds instead of a few hundred. The extension
+ * spawns fimod for every action, which makes start-up time the dominant cost.
+ */
+const MANAGED_BUILD_PREFIX = "fimod-fast";
+
+export interface Target {
   triple: string;
   ext: "tar.gz" | "zip";
+  /** Name of the installed binary, under `<storage>/bin`. */
   binName: string;
+  /** Name of the binary inside the release archive. */
+  archiveBinName: string;
 }
 
-export function detectTarget(): Target | null {
-  const platform = process.platform;
-  const arch = process.arch;
-  const binName = getBinaryName();
+export function detectTarget(platform: string = process.platform, arch: string = process.arch): Target | null {
+  const exe = platform === "win32" ? ".exe" : "";
+  const names = { binName: `fimod${exe}`, archiveBinName: `${MANAGED_BUILD_PREFIX}${exe}` };
 
   if (platform === "linux" && arch === "x64") {
-    return { triple: "x86_64-unknown-linux-musl", ext: "tar.gz", binName };
+    return { triple: "x86_64-unknown-linux-musl", ext: "tar.gz", ...names };
   }
   if (platform === "linux" && arch === "arm64") {
-    return { triple: "aarch64-unknown-linux-musl", ext: "tar.gz", binName };
+    return { triple: "aarch64-unknown-linux-musl", ext: "tar.gz", ...names };
   }
   if (platform === "darwin" && arch === "arm64") {
-    return { triple: "aarch64-apple-darwin", ext: "tar.gz", binName };
+    return { triple: "aarch64-apple-darwin", ext: "tar.gz", ...names };
   }
   if (platform === "win32" && arch === "x64") {
-    return { triple: "x86_64-pc-windows-msvc", ext: "zip", binName };
+    return { triple: "x86_64-pc-windows-msvc", ext: "zip", ...names };
   }
   return null;
+}
+
+/** Release asset holding the managed build for a version tag such as `v0.13.0`. */
+export function managedAssetName(version: string, target: Target): string {
+  return `${MANAGED_BUILD_PREFIX}-${version}-${target.triple}.${target.ext}`;
+}
+
+/** Extract the managed binary from a release archive; returns its extracted path. */
+export async function extractManagedBinary(archive: string, destDir: string, target: Target): Promise<string> {
+  if (target.ext === "tar.gz") {
+    await extractTarGz(archive, destDir, target.archiveBinName);
+  } else {
+    await extractZip(archive, destDir, target.archiveBinName);
+  }
+  return path.join(destDir, target.archiveBinName);
 }
 
 export function getManagedBinaryPath(ctx: vscode.ExtensionContext): string {
@@ -305,7 +329,7 @@ export async function downloadBinary(ctx: vscode.ExtensionContext, version?: str
       const v = version ?? (await resolveLatestVersion());
       out.appendLine(`[binary] target=${target.triple} version=${v}`);
 
-      const asset = `fimod-${v}-${target.triple}.${target.ext}`;
+      const asset = managedAssetName(v, target);
       const url = `${RELEASES_BASE}/download/${v}/${asset}`;
       const sumsName = `fimod-${v}-sha256sums.txt`;
       const sumsUrl = `${RELEASES_BASE}/download/${v}/${sumsName}`;
@@ -328,16 +352,12 @@ export async function downloadBinary(ctx: vscode.ExtensionContext, version?: str
         out.appendLine(`[binary] sha256 verified`);
 
         progress.report({ message: "extracting..." });
-        if (target.ext === "tar.gz") {
-          await extractTarGz(archivePath, tmpDir, target.binName);
-        } else {
-          await extractZip(archivePath, tmpDir, target.binName);
-        }
+        const extracted = await extractManagedBinary(archivePath, tmpDir, target);
 
         const finalDir = path.join(ctx.globalStorageUri.fsPath, "bin");
         await fsp.mkdir(finalDir, { recursive: true });
         const finalPath = path.join(finalDir, target.binName);
-        await fsp.rename(path.join(tmpDir, target.binName), finalPath);
+        await fsp.rename(extracted, finalPath);
         if (process.platform !== "win32") {
           await fsp.chmod(finalPath, 0o755);
         }
