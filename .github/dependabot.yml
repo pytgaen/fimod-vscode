@@ -7,3 +7,7 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    ignore:
+      # Pinned to engines.vscode: newer typings allow APIs missing from the
+      # minimum supported VS Code, and vsce refuses to package with them.
+      - dependency-name: "@types/vscode"
