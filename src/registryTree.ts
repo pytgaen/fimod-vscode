@@ -44,7 +44,8 @@ function sourceTreeItem(source: RegistrySource): vscode.TreeItem {
   }
   item.description = parts.join(" · ");
   item.tooltip = sourceTooltip(source);
-  item.contextValue = "registrySource";
+  // Build Catalog is only offered on local sources (fimod rejects it on remote ones).
+  item.contextValue = source.kind === "local" ? "registrySource.local" : "registrySource";
   item.iconPath = sourceIcon(source);
   return item;
 }

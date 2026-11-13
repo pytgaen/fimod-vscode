@@ -341,22 +341,22 @@
       "view/item/context": [
         {
           "command": "fimod.registryRemoveSource",
-          "when": "view == fimod.registryExplorer && viewItem == registrySource",
+          "when": "view == fimod.registryExplorer && viewItem =~ /^registrySource(\\.local)?$/",
           "group": "9_danger@1"
         },
         {
           "command": "fimod.registrySetPriority",
-          "when": "view == fimod.registryExplorer && viewItem == registrySource",
+          "when": "view == fimod.registryExplorer && viewItem =~ /^registrySource(\\.local)?$/",
           "group": "1_actions@1"
         },
         {
           "command": "fimod.registryBuildCatalog",
-          "when": "view == fimod.registryExplorer && viewItem == registrySource",
+          "when": "view == fimod.registryExplorer && viewItem == registrySource.local",
           "group": "1_actions@2"
         },
         {
           "command": "fimod.registryShowSource",
-          "when": "view == fimod.registryExplorer && viewItem == registrySource",
+          "when": "view == fimod.registryExplorer && viewItem =~ /^registrySource(\\.local)?$/",
           "group": "2_info@1"
         },
         {

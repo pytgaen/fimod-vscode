@@ -9,9 +9,10 @@ Registry Molds come from configured fimod registries. Use this view to browse sh
 Available actions include:
 
 - refresh registry data
-- add or remove registry sources
-- set source priority
-- build a catalog for local sources
+- add a registry source: pick a local folder or enter a GitHub, GitLab or `https://` URL; the name is suggested from the folder or repository
+- remove a registry source
+- set source priority (prefilled with the current one; 0 is the highest)
+- build a catalog (`catalog.toml`) for local sources; fimod builds catalogs for local directories only, so the action is not offered on remote sources
 - run setup for the official registry
 - open mold details
 - open a mold directly in the Playground

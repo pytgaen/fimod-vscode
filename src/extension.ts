@@ -14,6 +14,7 @@ import { initHistory, rememberChoice, type PickResult } from "./moldPicker.js";
 import { initMoldArgMemory } from "./moldArgsPrompt.js";
 import { createRegistryTree } from "./registryTree.js";
 import { createLocalMoldsTree } from "./localMoldsTree.js";
+import { setRegistryFolderDialogForTesting } from "./registryForms.js";
 import { registerCommands } from "./commands.js";
 import { createMoldCodeLensProvider } from "./moldCodeLens.js";
 import { createClaymationTestingApi, disposeClaymation, type ClaymationTestingApi } from "./claymationPanel.js";
@@ -25,6 +26,11 @@ export interface FimodExtensionApi {
     claymation: ClaymationTestingApi;
     moldDetail: MoldDetailTestingApi;
     playground: PlaygroundTestingApi;
+    registry: {
+      setFolderDialog(
+        dialog: ((options: vscode.OpenDialogOptions) => Thenable<vscode.Uri[] | undefined>) | undefined,
+      ): void;
+    };
     shape: {
       rememberChoice(choice: PickResult["choice"]): void;
       setSaveDialog(choose: (() => Promise<vscode.Uri | undefined>) | undefined): void;
@@ -95,6 +101,7 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
           claymation: createClaymationTestingApi(),
           moldDetail: createMoldDetailTestingApi(),
           playground: createPlaygroundTestingApi(),
+          registry: { setFolderDialog: setRegistryFolderDialogForTesting },
           shape: { rememberChoice, setSaveDialog: setShapeSaveDialogForTesting },
         },
       }

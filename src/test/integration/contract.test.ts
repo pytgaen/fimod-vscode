@@ -1,5 +1,5 @@
 import * as assert from "node:assert";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -15,6 +15,7 @@ import {
 import { FORMATS } from "../../format.js";
 import { PlaygroundWatchRunner } from "../../playgroundWatch.js";
 import {
+  buildCatalog,
   invalidateRegistryCache,
   listMoldsForSource,
   listSources,
@@ -224,6 +225,25 @@ suite("fimod CLI contract", function () {
       assert.ok(sample !== undefined, `No input sample for ${format}`);
       const input = await runFimodQuiet(["shape", "--input-format", format, "-e", "data"], sample);
       assert.strictEqual(input.exitCode, 0, `--input-format ${format}: ${extractErrorSummary(input)}`);
+    }
+  });
+  test("build-catalog takes a registry name or a folder, and refuses remote registries", async () => {
+    assert.ok(await buildCatalog({ registry: "contract" }), "build-catalog --registry failed");
+    await access(path.join(moldsDir, "catalog.toml"));
+    assert.ok(await buildCatalog({ folder: moldsDir }), "build-catalog <folder> failed");
+
+    // Adding a GitHub source needs no network; the extension relies on its kind to hide Build Catalog.
+    const added = await runFimodQuiet(["registry", "add", "remote", "https://github.com/pytgaen/fimod-molds"]);
+    assert.strictEqual(added.exitCode, 0, added.stderr);
+    try {
+      invalidateRegistryCache();
+      const remote = (await listSources()).find((source) => source.name === "remote");
+      assert.ok(remote && remote.kind !== "local", JSON.stringify(remote));
+      const refused = await runFimodQuiet(["registry", "build-catalog", "--registry", "remote"]);
+      assert.notStrictEqual(refused.exitCode, 0);
+    } finally {
+      await runFimodQuiet(["registry", "remove", "remote"]);
+      invalidateRegistryCache();
     }
   });
 });

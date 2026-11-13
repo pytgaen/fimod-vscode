@@ -1,5 +1,14 @@
 import * as vscode from "vscode";
-import { addSource, removeSource, setPriority, buildCatalog, runSetup, invalidateRegistryCache } from "./registry.js";
+import {
+  addSource,
+  removeSource,
+  setPriority,
+  buildCatalog,
+  runSetup,
+  invalidateRegistryCache,
+  listSources,
+} from "./registry.js";
+import { askCatalogTarget, askNewSource, askPriority } from "./registryForms.js";
 import * as path from "node:path";
 import * as fs from "node:fs";
 import { invalidateMoldCache, runFimod, getOutputChannel, logStderr, extractErrorSummary } from "./fimod.js";
@@ -93,14 +102,9 @@ export function registerCommands(
     }),
 
     vscode.commands.registerCommand("fimod.registryAddSource", async () => {
-      const name = await vscode.window.showInputBox({ prompt: "Source name", placeHolder: "my-source" });
-      if (!name) return;
-      const location = await vscode.window.showInputBox({
-        prompt: "Path or URL",
-        placeHolder: "/path/to/molds or https://...",
-      });
-      if (!location) return;
-      if (await addSource(name, location)) {
+      const source = await askNewSource(await listSources());
+      if (!source) return;
+      if (await addSource(source.name, source.location)) {
         refreshAll();
       }
     }),
@@ -116,22 +120,19 @@ export function registerCommands(
     }),
 
     vscode.commands.registerCommand("fimod.registrySetPriority", async (node?: RegistryNode) => {
-      const name = node?.kind === "source" ? node.source.name : undefined;
-      if (!name) return;
-      const input = await vscode.window.showInputBox({
-        prompt: `Priority for "${name}" (0 = highest)`,
-        placeHolder: "0",
-        validateInput: (v) => (/^\d+$/.test(v) ? null : "Enter a number"),
-      });
-      if (input === undefined) return;
-      if (await setPriority(name, parseInt(input, 10))) {
+      if (node?.kind !== "source") return;
+      const priority = await askPriority(node.source);
+      if (priority === undefined) return;
+      if (await setPriority(node.source.name, priority)) {
         refreshAll();
       }
     }),
 
     vscode.commands.registerCommand("fimod.registryBuildCatalog", async (node?: RegistryNode) => {
-      const location = node?.kind === "source" ? node.source.location : undefined;
-      if (await buildCatalog(location)) {
+      const target =
+        node?.kind === "source" ? { registry: node.source.name } : await askCatalogTarget(await listSources());
+      if (!target) return;
+      if (await buildCatalog(target)) {
         refreshAll();
         vscode.window.showInformationMessage("Catalog built successfully.");
       }

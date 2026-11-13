@@ -175,11 +175,14 @@ export async function setPriority(name: string, priority: number): Promise<boole
   return !handleFimodError(result, "Failed to set priority");
 }
 
-export async function buildCatalog(path?: string): Promise<boolean> {
-  const args = ["registry", "build-catalog"];
-  if (path) {
-    args.push("--path", path);
-  }
+/** `fimod registry build-catalog` only works on local directories: a registered local source or a folder. */
+export type CatalogTarget = { registry: string } | { folder: string };
+
+export async function buildCatalog(target: CatalogTarget): Promise<boolean> {
+  const args =
+    "registry" in target
+      ? ["registry", "build-catalog", "--registry", target.registry]
+      : ["registry", "build-catalog", target.folder];
   const result = await runFimod(args);
   return !handleFimodError(result, "Failed to build catalog");
 }
