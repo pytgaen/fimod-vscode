@@ -508,7 +508,8 @@
     "compile:test": "tsc -p tsconfig.test.json",
     "test:unit": "mocha --ui tdd 'out/test/unit/**/*.test.js'",
     "pretest": "npm run compile && npm run compile:test && node scripts/prepare-test-workspace.mjs",
-    "test": "npm run test:unit && vscode-test"
+    "test": "npm run test:unit && vscode-test",
+    "test:contract": "npm run pretest && node scripts/run-contract-tests.mjs"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",

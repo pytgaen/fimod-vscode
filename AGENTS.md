@@ -23,6 +23,7 @@ npm run watch                # Watch mode
 npm run lint                 # ESLint
 npm run typecheck            # TypeScript typecheck
 npm test                     # Unit + integration tests
+npm run test:contract        # Contract tests against a real fimod (PATH or FIMOD_CONTRACT_BINARY)
 npm run package              # Build .vsix for distribution
 ```
 
