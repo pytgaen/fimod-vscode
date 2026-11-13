@@ -12,6 +12,7 @@ import {
 } from "./moldPicker.js";
 import { buildShapeArgs } from "./fimodArgs.js";
 import { promptMoldArgs } from "./moldArgsPrompt.js";
+import { dedentSelection, reindentOutput } from "./indent.js";
 import { fimodShapeDebugEnabled } from "./settings.js";
 import type { LocalMoldsTreeProvider } from "./localMoldsTree.js";
 
@@ -211,15 +212,22 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
       pick.choice.type === "localMold" ? pick.choice.path : pick.choice.type === "mold" ? pick.choice.name : undefined,
   });
 
+  // A block selected inside a larger file is sent without its common indentation,
+  // which is put back on the result so the rest of the file keeps its layout.
+  const dedented = selection.isEmpty
+    ? undefined
+    : dedentSelection(text, editor.document.lineAt(selection.start.line).text.slice(0, selection.start.character));
+  const input = dedented?.text ?? text;
+
   let output: string;
 
-  if (Buffer.byteLength(text) > FILE_MODE_THRESHOLD) {
+  if (Buffer.byteLength(input) > FILE_MODE_THRESHOLD) {
     const tmpDir = os.tmpdir();
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const inputPath = path.join(tmpDir, `fimod-in-${stamp}`);
     const outputPath = path.join(tmpDir, `fimod-out-${stamp}`);
     try {
-      await fs.writeFile(inputPath, text);
+      await fs.writeFile(inputPath, input);
       args.push("-i", inputPath, "-o", outputPath);
       const result = await runFimod(args);
       if (reportTransformFailure(result, pick.choice)) {
@@ -231,7 +239,7 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
       await fs.unlink(outputPath).catch(() => {});
     }
   } else {
-    const result = await runFimod(args, text);
+    const result = await runFimod(args, input);
     if (reportTransformFailure(result, pick.choice)) {
       return;
     }
@@ -240,6 +248,9 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
 
   if (!text.endsWith("\n") && output.endsWith("\n")) {
     output = output.slice(0, -1);
+  }
+  if (dedented) {
+    output = reindentOutput(output, dedented);
   }
 
   if (pick.preview && !(await reviewInDiff(text, output))) {

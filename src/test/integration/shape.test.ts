@@ -275,3 +275,28 @@ suite("Shape preview decision", () => {
     }
   });
 });
+
+suite("Shape selection indentation", () => {
+  suiteSetup(async () => {
+    await vscode.extensions.getExtension("pytgaen.fimod-vscode")!.activate();
+  });
+
+  for (const [label, startCharacter] of [
+    ["whole lines", 0],
+    ["from inside the indentation", 2],
+  ] as const) {
+    test(`keeps the indentation of a selected block (${label})`, async () => {
+      const content = '[\n  {\n    "a": 1\n  }\n]';
+      const doc = await vscode.workspace.openTextDocument({ content, language: "json" });
+      const editor = await vscode.window.showTextDocument(doc);
+      editor.selection = new vscode.Selection(1, startCharacter, 3, 3);
+      try {
+        // The fake CLI re-serializes the JSON block from column 0, as fimod does.
+        await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false, chooseFormats: false });
+        assert.strictEqual(doc.getText(), content);
+      } finally {
+        await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+      }
+    });
+  }
+});
