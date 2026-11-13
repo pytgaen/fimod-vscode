@@ -44,12 +44,26 @@ export interface PlaygroundRenderedSnapshot {
   output: string;
   highlighted: boolean;
   notice: string;
+  /** Field state after a simulated key press. */
+  field?: { value: string; selectionStart: number; selectionEnd: number };
+}
+
+export interface PlaygroundKeyPress {
+  target: "input" | "inlineScript" | "moldArgs";
+  key: string;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  /** Text typed into the field first, with the selection to set. */
+  value?: string;
+  selectionStart?: number;
+  selectionEnd?: number;
 }
 
 export interface PlaygroundTestingApi {
   getSnapshot(): PlaygroundTestingSnapshot;
   getRendered(): PlaygroundRenderedSnapshot | undefined;
   openOutputInEditor(): Promise<void>;
+  pressKey(press: PlaygroundKeyPress): Promise<void>;
   open(args: OpenPlaygroundArgs): Promise<void>;
   setLive(value: boolean): Promise<void>;
   setInput(value: string): Promise<void>;
@@ -124,6 +138,10 @@ export function createPlaygroundTestingApi(): PlaygroundTestingApi {
   return {
     getRendered: () => (lastRendered ? { ...lastRendered } : undefined),
     openOutputInEditor: () => handleMessage({ type: "openOutput" }),
+    pressKey: async (press) => {
+      lastRendered = undefined;
+      await currentPanel?.webview.postMessage({ type: "testKey", ...press });
+    },
     getSnapshot: () => ({
       hasPanel: currentPanel !== undefined,
       active: currentPanel?.active ?? false,

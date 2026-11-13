@@ -1,6 +1,7 @@
 import type * as vscode from "vscode";
 import { FORMATS } from "./format.js";
 import { getNonce } from "./util.js";
+import { tabEdit } from "./textareaKeys.js";
 // @ts-ignore — esbuild loads .css as text
 import hljsCss from "highlight.js/styles/vs2015.min.css";
 
@@ -264,12 +265,12 @@ export function buildPlaygroundHtml(
     <span class="sep"></span>
     <label><input type="checkbox" id="live" checked> Live</label>
     <label><input type="checkbox" id="debug"> Debug</label>
-    <button id="run" class="primary"><i class="codicon codicon-play"></i>Run</button>
+    <button id="run" class="primary" title="Run (Ctrl+Enter)"><i class="codicon codicon-play"></i>Run</button>
     <button id="refresh" title="Reload mold from registry / clear caches"><i class="codicon codicon-refresh"></i></button>
   </div>
   <div class="args-row hidden" id="inlineRow">
     <div class="args-label">Inline script (-e)</div>
-    <textarea id="inlineScript" placeholder="data or def transform(data, **_): return data" spellcheck="false"></textarea>
+    <textarea id="inlineScript" placeholder="data or def transform(data, **_): return data — Ctrl+Enter to run" spellcheck="false"></textarea>
   </div>
   <div class="args-row" id="argsRow">
     <div class="args-label">Mold args</div>
@@ -315,7 +316,7 @@ export function buildPlaygroundHtml(
     const testing = ${testing};
 
     // Test mode only: report what the panel actually shows.
-    function reportRendered() {
+    function reportRendered(field) {
       if (!testing) return;
       const notice = $('outputNotice');
       vscode.postMessage({
@@ -324,6 +325,7 @@ export function buildPlaygroundHtml(
           output: $('output').textContent,
           highlighted: Boolean($('output').querySelector('code')),
           notice: notice.classList.contains('hidden') ? '' : notice.textContent,
+          field,
         },
       });
     }
@@ -365,26 +367,69 @@ export function buildPlaygroundHtml(
     $('run').addEventListener('click', () => vscode.postMessage({ type: 'run' }));
     $('refresh').addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
 
-    let argsTimer;
-    $('moldArgs').addEventListener('input', (e) => {
-      clearTimeout(argsTimer);
-      const value = e.target.value;
-      argsTimer = setTimeout(() => vscode.postMessage({ type: 'setArgs', value }), 250);
-    });
+    // Edits are sent after a short pause; pending ones can be flushed at once (Ctrl+Enter).
+    const pendingEdits = new Map();
+    function debounceEdit(id, type) {
+      $(id).addEventListener('input', (e) => {
+        const value = e.target.value;
+        clearTimeout(pendingEdits.get(id)?.timer);
+        const send = () => {
+          pendingEdits.delete(id);
+          vscode.postMessage({ type, value });
+        };
+        pendingEdits.set(id, { timer: setTimeout(send, 250), send });
+      });
+    }
+    function flushEdits() {
+      for (const pending of [...pendingEdits.values()]) {
+        clearTimeout(pending.timer);
+        pending.send();
+      }
+    }
+    debounceEdit('moldArgs', 'setArgs');
+    debounceEdit('inlineScript', 'setInlineScript');
+    debounceEdit('input', 'editInput');
 
-    let inlineTimer;
-    $('inlineScript').addEventListener('input', (e) => {
-      clearTimeout(inlineTimer);
-      const value = e.target.value;
-      inlineTimer = setTimeout(() => vscode.postMessage({ type: 'setInlineScript', value }), 250);
-    });
-
-    let inputTimer;
-    $('input').addEventListener('input', (e) => {
-      clearTimeout(inputTimer);
-      const value = e.target.value;
-      inputTimer = setTimeout(() => vscode.postMessage({ type: 'editInput', value }), 250);
-    });
+    // Editor-like keys: Tab / Shift+Tab indent, Ctrl+Enter runs. Escape then Tab
+    // leaves the field, so the keyboard is never trapped.
+    const tabEdit = ${tabEdit.toString()};
+    let escapeArmed = false;
+    function editorKeys(id, withTab) {
+      const el = $(id);
+      el.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          flushEdits();
+          vscode.postMessage({ type: 'run' });
+          return;
+        }
+        if (e.key === 'Escape') {
+          escapeArmed = true;
+          return;
+        }
+        if (withTab && e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (escapeArmed) {
+            escapeArmed = false;
+            return;
+          }
+          e.preventDefault();
+          const edit = tabEdit(el.value, el.selectionStart, el.selectionEnd, e.shiftKey);
+          if (!edit) return;
+          el.setSelectionRange(edit.start, edit.end);
+          // insertText keeps the change in the textarea's undo history.
+          if (!document.execCommand('insertText', false, edit.text)) {
+            el.setRangeText(edit.text, edit.start, edit.end);
+            el.dispatchEvent(new Event('input'));
+          }
+          el.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+          return;
+        }
+        escapeArmed = false;
+      });
+    }
+    editorKeys('inlineScript', true);
+    editorKeys('input', true);
+    editorKeys('moldArgs', false);
 
     function setOutputActionsEnabled(enabled) {
       $('openOutput').disabled = !enabled;
@@ -416,6 +461,22 @@ export function buildPlaygroundHtml(
     window.addEventListener('message', (event) => {
       const msg = event.data;
       switch (msg.type) {
+        case 'testKey': {
+          // Test mode only: type into a field, press a key, report the field.
+          if (!testing) break;
+          const el = $(msg.target);
+          el.focus();
+          if (msg.value !== undefined) {
+            el.value = msg.value;
+            el.setSelectionRange(msg.selectionStart, msg.selectionEnd);
+            el.dispatchEvent(new Event('input'));
+          }
+          el.dispatchEvent(
+            new KeyboardEvent('keydown', { key: msg.key, shiftKey: Boolean(msg.shiftKey), ctrlKey: Boolean(msg.ctrlKey), bubbles: true, cancelable: true }),
+          );
+          reportRendered({ value: el.value, selectionStart: el.selectionStart, selectionEnd: el.selectionEnd });
+          break;
+        }
         case 'state': {
           $('moldLabel').textContent = msg.mold ? msg.mold.displayName : (msg.inlineMode ? 'Inline script' : 'Pick mold…');
           $('pickMold').classList.toggle('pulse', !msg.mold && !msg.inlineMode);

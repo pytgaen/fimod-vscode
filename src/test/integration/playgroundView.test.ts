@@ -69,4 +69,44 @@ suite("Playground output view", () => {
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     }
   });
+
+  async function pressAndWait(press: Parameters<typeof testing.playground.pressKey>[0]) {
+    await testing.playground.pressKey(press);
+    await waitFor(() => testing.playground.getRendered()?.field !== undefined, "The key press was not reported");
+    return testing.playground.getRendered()!.field!;
+  }
+
+  test("Tab indents in the input and Escape then Tab leaves the field alone", async () => {
+    await runNonLive('{"value": 1}');
+    const indented = await pressAndWait({
+      target: "input",
+      key: "Tab",
+      value: "ab",
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    assert.deepStrictEqual(indented, { value: "a    b", selectionStart: 5, selectionEnd: 5 });
+
+    await pressAndWait({ target: "input", key: "Escape", value: "x", selectionStart: 1, selectionEnd: 1 });
+    const untouched = await pressAndWait({ target: "input", key: "Tab" });
+    assert.strictEqual(untouched.value, "x");
+  });
+
+  test("Ctrl+Enter sends the pending edit and runs", async () => {
+    await runNonLive('{"value": 1}');
+    await waitFor(() => testing.playground.getSnapshot().lastOutput?.text.includes('"value": 1') ?? false, "No output");
+    await testing.playground.pressKey({
+      target: "input",
+      key: "Enter",
+      ctrlKey: true,
+      value: '{"value": 2}',
+      selectionStart: 0,
+      selectionEnd: 0,
+    });
+    await waitFor(
+      () => testing.playground.getSnapshot().lastOutput?.text.includes('"value": 2') ?? false,
+      "Ctrl+Enter did not run the edited input",
+      3_000,
+    );
+  });
 });
