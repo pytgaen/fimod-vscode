@@ -15,6 +15,31 @@ const REAL_FIMOD_ITERATIONS: Record<number, number> = {
   500: 50_000_000,
 };
 
+/**
+ * Wait until a run finishes (idle) with the expected panes and no newer run starts
+ * within `quietMs`; returns that run's generation.
+ */
+async function waitForSettledRun(
+  messages: ClaymationRenderedMessage[],
+  isExpected: (generation: number) => boolean,
+  quietMs = 400,
+  timeoutMs = 5_000,
+): Promise<number> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const idle = [...messages].reverse().find((message) => message.type === "status" && message.status === "idle");
+    const generation = idle?.generation;
+    if (generation !== undefined && isExpected(generation)) {
+      const seen = messages.length;
+      await new Promise((resolve) => setTimeout(resolve, quietMs));
+      if (!messages.slice(seen).some((message) => (message.generation ?? -1) > generation)) return generation;
+      continue;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail(`No settled run with the expected panes. Observed: ${JSON.stringify(messages)}`);
+}
+
 function waitForMessage<T>(messages: T[], predicate: (message: T) => boolean, timeoutMs = 5_000): Promise<T> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
@@ -730,30 +755,23 @@ b = { source = ${JSON.stringify(secondSource)}, title = "Preview B" }
       );
 
       await vscode.commands.executeCommand("fimod.claymation.open", claymationUri);
-      const rejected = await waitForMessage(
+      // Change events for the files written just above can arrive after the panel
+      // opened and start one more identical run: take the run the panel settles on.
+      const paneText = (paneSource: string, generation: number) => {
+        const pane = renderedMessages.find(
+          (message) => message.type === "pane" && message.source === paneSource && message.generation === generation,
+        );
+        return pane?.type === "pane" ? pane.text : undefined;
+      };
+      const rejectedGeneration = await waitForSettledRun(
         renderedMessages,
-        (message) =>
-          message.type === "pane" &&
-          message.source === source &&
-          message.text.includes("fimod.claymation.maxPreviewBytes"),
+        (generation) =>
+          (paneText(source, generation) ?? "").includes("fimod.claymation.maxPreviewBytes") &&
+          paneText(secondSource, generation) === secondInitial,
       );
-      assert.strictEqual(rejected.type, "pane");
-      assert.ok(rejected.text.includes(`${Buffer.byteLength(oversizedContent)} bytes`));
-      assert.ok(!rejected.text.includes("must-not-render"));
-      const rejectedGeneration = rejected.generation ?? -1;
-      await waitForMessage(
-        renderedMessages,
-        (message) =>
-          message.type === "pane" &&
-          message.source === secondSource &&
-          message.text === secondInitial &&
-          message.generation === rejectedGeneration,
-      );
-      await waitForMessage(
-        renderedMessages,
-        (message) =>
-          message.type === "status" && message.status === "idle" && message.generation === rejectedGeneration,
-      );
+      const rejectedText = paneText(source, rejectedGeneration) ?? "";
+      assert.ok(rejectedText.includes(`${Buffer.byteLength(oversizedContent)} bytes`));
+      assert.ok(!rejectedText.includes("must-not-render"));
 
       await writeFile(previewPath, firstWithinLimit, "utf8");
       const aggregateRejected = await waitForMessage(
