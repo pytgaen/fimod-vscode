@@ -96,12 +96,10 @@ function writeShapeOutput(input) {
     () => {
       if (finished) return;
       finished = true;
-      try {
-        if (completedPath) writeFileSync(completedPath, "completed\n");
-        process.stdout.write(output);
-      } finally {
-        process.exit(0);
-      }
+      if (completedPath) writeFileSync(completedPath, "completed\n");
+      // Exit only once stdout is flushed: exiting right after write() truncates
+      // outputs larger than the pipe buffer.
+      process.stdout.write(output, () => process.exit(0));
     },
     Math.max(0, delayMs),
   );

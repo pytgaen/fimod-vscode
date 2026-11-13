@@ -1,0 +1,55 @@
+import * as assert from "node:assert";
+import * as vscode from "vscode";
+
+import type { FimodExtensionApi } from "../../extension.js";
+
+async function waitFor(check: () => boolean, message: string, timeoutMs = 8_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail(message);
+}
+
+suite("Playground output view", () => {
+  let testing: NonNullable<FimodExtensionApi["testing"]>;
+
+  suiteSetup(async () => {
+    const api = await vscode.extensions.getExtension<FimodExtensionApi>("pytgaen.fimod-vscode")!.activate();
+    assert.ok(api.testing, "Testing API not available");
+    testing = api.testing;
+  });
+
+  teardown(() => testing.playground.dispose());
+
+  async function runNonLive(input: string): Promise<void> {
+    await testing.playground.open({
+      moldRef: { kind: "expression", cliArg: "data", displayName: "Inline expression" },
+      preserveFocus: false,
+    });
+    await testing.playground.setLive(false);
+    await testing.playground.setInput(input);
+    await testing.playground.run();
+  }
+
+  test("a large output is shown as plain text with a notice instead of freezing the panel", async () => {
+    const rows = Array.from({ length: 15000 }, (_, id) => ({ id, name: `user-${id}`, team: `team-${id % 16}` }));
+    await runNonLive(JSON.stringify(rows));
+    await waitFor(
+      () => (testing.playground.getRendered()?.output.length ?? 0) > 256 * 1024,
+      "The large output was not rendered",
+    );
+    const rendered = testing.playground.getRendered()!;
+    assert.strictEqual(rendered.highlighted, false);
+    assert.match(rendered.notice, /^Large output \([\d.]+ (KB|MB)\): syntax highlighting off\.$/);
+  });
+
+  test("a small output stays highlighted without a notice", async () => {
+    await runNonLive('{"value": 1}');
+    await waitFor(() => testing.playground.getRendered()?.output.includes('"value"') ?? false, "No output");
+    const rendered = testing.playground.getRendered()!;
+    assert.strictEqual(rendered.highlighted, true);
+    assert.strictEqual(rendered.notice, "");
+  });
+});

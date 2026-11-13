@@ -39,8 +39,16 @@ export interface PlaygroundTestingSnapshot {
   lastOutput?: { text: string; format?: string };
 }
 
+/** What the webview reported it displays (test mode only). */
+export interface PlaygroundRenderedSnapshot {
+  output: string;
+  highlighted: boolean;
+  notice: string;
+}
+
 export interface PlaygroundTestingApi {
   getSnapshot(): PlaygroundTestingSnapshot;
+  getRendered(): PlaygroundRenderedSnapshot | undefined;
   open(args: OpenPlaygroundArgs): Promise<void>;
   setLive(value: boolean): Promise<void>;
   setInput(value: string): Promise<void>;
@@ -88,6 +96,8 @@ let inputLoadGeneration = 0;
 let nonLiveRunController: AbortController | undefined;
 const watchRunner = new PlaygroundWatchRunner();
 let localMoldsTreeProvider: LocalMoldsTreeProvider | undefined;
+let playgroundTestingEnabled = false;
+let lastRendered: PlaygroundRenderedSnapshot | undefined;
 
 const DEBOUNCE_MS = 200;
 
@@ -109,7 +119,9 @@ export function setPlaygroundLocalMoldsTree(provider: LocalMoldsTreeProvider): v
 }
 
 export function createPlaygroundTestingApi(): PlaygroundTestingApi {
+  playgroundTestingEnabled = true;
   return {
+    getRendered: () => (lastRendered ? { ...lastRendered } : undefined),
     getSnapshot: () => ({
       hasPanel: currentPanel !== undefined,
       active: currentPanel?.active ?? false,
@@ -188,7 +200,13 @@ export async function openPlayground(args: OpenPlaygroundArgs): Promise<void> {
 
     const hljsUri = currentPanel.webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, "hljs.js")));
     const codiconCssUri = currentPanel.webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, "codicon.css")));
-    currentPanel.webview.html = buildPlaygroundHtml(currentPanel.webview, hljsUri, codiconCssUri);
+    lastRendered = undefined;
+    currentPanel.webview.html = buildPlaygroundHtml(
+      currentPanel.webview,
+      hljsUri,
+      codiconCssUri,
+      playgroundTestingEnabled,
+    );
 
     currentPanel.onDidDispose(() => {
       currentPanel = undefined;
@@ -768,7 +786,8 @@ async function saveOutput(): Promise<void> {
 type InboundMessage =
   | { type: "pickMold" | "pickInput" | "pasteInput" | "clearInput" | "copyOutput" | "saveOutput" | "run" | "refresh" }
   | { type: "editInput" | "setInputFormat" | "setOutputFormat" | "setArgs" | "setInlineScript"; value: string }
-  | { type: "toggleLive" | "toggleDebug"; value: boolean };
+  | { type: "toggleLive" | "toggleDebug"; value: boolean }
+  | { type: "testRendered"; rendered: PlaygroundRenderedSnapshot };
 
 async function handleMessage(msg: InboundMessage): Promise<void> {
   switch (msg.type) {
@@ -842,6 +861,9 @@ async function handleMessage(msg: InboundMessage): Promise<void> {
       break;
     case "run":
       scheduleRun(0);
+      break;
+    case "testRendered":
+      if (playgroundTestingEnabled) lastRendered = msg.rendered;
       break;
     case "refresh":
       invalidateRegistryCache();

@@ -4,7 +4,18 @@ import { getNonce } from "./util.js";
 // @ts-ignore — esbuild loads .css as text
 import hljsCss from "highlight.js/styles/vs2015.min.css";
 
-export function buildPlaygroundHtml(webview: vscode.Webview, hljsUri: vscode.Uri, codiconCssUri: vscode.Uri): string {
+/**
+ * Outputs longer than this (in characters) are shown as plain text: highlight.js
+ * runs synchronously in the webview and froze the panel for about 30 s on 25 MB.
+ */
+export const HIGHLIGHT_LIMIT_CHARS = 256 * 1024;
+
+export function buildPlaygroundHtml(
+  webview: vscode.Webview,
+  hljsUri: vscode.Uri,
+  codiconCssUri: vscode.Uri,
+  testing = false,
+): string {
   const nonce = getNonce();
   const formatOptions = [
     '<option value="">auto</option>',
@@ -223,6 +234,13 @@ export function buildPlaygroundHtml(webview: vscode.Webview, hljsUri: vscode.Uri
       color: var(--vscode-editor-foreground);
     }
     .error-banner.hidden { display: none; }
+    .output-notice {
+      padding: 4px 12px;
+      font-size: 0.85em;
+      color: var(--vscode-descriptionForeground);
+      border-bottom: 1px solid var(--vscode-widget-border);
+    }
+    .output-notice.hidden { display: none; }
     .error-details.hidden { display: none; }
     .status {
       padding: 4px 12px;
@@ -282,6 +300,7 @@ export function buildPlaygroundHtml(webview: vscode.Webview, hljsUri: vscode.Uri
           <div class="error-summary" id="errorSummary"></div>
           <pre class="error-details hidden" id="errorDetails"></pre>
         </div>
+        <div class="output-notice hidden" id="outputNotice" role="status"></div>
         <pre class="code placeholder" id="output">No output yet.</pre>
       </div>
     </div>
@@ -291,15 +310,44 @@ export function buildPlaygroundHtml(webview: vscode.Webview, hljsUri: vscode.Uri
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const $ = (id) => document.getElementById(id);
+    const HIGHLIGHT_LIMIT = ${HIGHLIGHT_LIMIT_CHARS};
+    const testing = ${testing};
+
+    // Test mode only: report what the panel actually shows.
+    function reportRendered() {
+      if (!testing) return;
+      const notice = $('outputNotice');
+      vscode.postMessage({
+        type: 'testRendered',
+        rendered: {
+          output: $('output').textContent,
+          highlighted: Boolean($('output').querySelector('code')),
+          notice: notice.classList.contains('hidden') ? '' : notice.textContent,
+        },
+      });
+    }
+
+    function formatSize(chars) {
+      return chars >= 1048576 ? (chars / 1048576).toFixed(1) + ' MB' : Math.round(chars / 1024) + ' KB';
+    }
 
     function highlight(el, text, format) {
       el.classList.remove('placeholder');
+      const notice = $('outputNotice');
       const lang = format && hljs.getLanguage(format) ? format : null;
-      if (lang) {
-        el.innerHTML = '<code>' + hljs.highlight(text, { language: lang }).value + '</code>';
-      } else {
+      if (lang && text.length > HIGHLIGHT_LIMIT) {
         el.textContent = text;
+        notice.textContent = 'Large output (' + formatSize(text.length) + '): syntax highlighting off.';
+        notice.classList.remove('hidden');
+      } else {
+        notice.classList.add('hidden');
+        if (lang) {
+          el.innerHTML = '<code>' + hljs.highlight(text, { language: lang }).value + '</code>';
+        } else {
+          el.textContent = text;
+        }
       }
+      reportRendered();
     }
 
     $('pickMold').addEventListener('click', () => vscode.postMessage({ type: 'pickMold' }));
