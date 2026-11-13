@@ -7,7 +7,8 @@ import { buildPlaygroundHtml } from "./playgroundView.js";
 import { runPlayground, type PlaygroundRunRequest } from "./playgroundEngine.js";
 import { PlaygroundWatchRunner, type PlaygroundWatchFiles } from "./playgroundWatch.js";
 import type { ShapeArgsInput } from "./fimodArgs.js";
-import { detectFormat } from "./format.js";
+import { detectFormat, fileExtensionForFormat } from "./formatDetect.js";
+import { stderrCause } from "./stderr.js";
 import { invalidateMoldCache } from "./fimod.js";
 import { invalidateRegistryCache } from "./registry.js";
 import { pickMoldOrExpression } from "./moldPicker.js";
@@ -448,11 +449,21 @@ function trackLinkedInputSource(source: LinkedInputSource): void {
   );
 }
 
-function currentOpenLocalMold(): { sourcePath: string; content: string } | undefined {
+/**
+ * The unsaved editor content of the current local mold, if any.
+ *
+ * Saved molds run from their real path so that files next to them (templates,
+ * companion data) resolve. Only unsaved edits go through a temporary copy.
+ */
+function currentUnsavedLocalMold(): { sourcePath: string; content: string } | undefined {
   const moldPath = state.mold?.fsPath;
   if (!moldPath) return undefined;
   const doc = findOpenTextDocument(moldPath);
-  return doc ? { sourcePath: moldPath, content: doc.getText() } : undefined;
+  return doc?.isDirty ? { sourcePath: moldPath, content: doc.getText() } : undefined;
+}
+
+function detectedInputFormat(inputText: string): string | undefined {
+  return detectFormat(inputText, "", state.inputSource?.fsPath);
 }
 
 function syncMoldSourceTracking(): void {
@@ -483,13 +494,17 @@ function syncMoldSourceTracking(): void {
       if (isSameUriFile(event.document.uri, moldPath)) onMoldChanged();
     }),
   );
+  // Saving switches the run from the temporary copy back to the real file.
+  moldSourceDisposables.push(
+    vscode.workspace.onDidSaveTextDocument((doc) => isSameUriFile(doc.uri, moldPath) && onMoldChanged()),
+  );
 }
 
 function buildWatchFiles(input: string, mold: PlaygroundMoldRef): PlaygroundWatchFiles {
   if (mold.kind === "expression") {
     return { input, inlineScript: { content: mold.cliArg } };
   }
-  const localMold = currentOpenLocalMold();
+  const localMold = currentUnsavedLocalMold();
   return localMold ? { input, localMold } : { input };
 }
 
@@ -504,16 +519,15 @@ async function runOnce(generation: number): Promise<void> {
   const mold = state.mold;
   if (!mold) return;
   const changeGeneration = state.changeGeneration;
-  const detected = detectFormat(inputText, "");
-  const effectiveInputFormat = state.inputFormatOverride ?? detected;
+  const effectiveInputFormat = state.inputFormatOverride ?? detectedInputFormat(inputText);
   const effectiveOutputFormat = state.outputFormatOverride ?? effectiveInputFormat;
   const controller = new AbortController();
   nonLiveRunController = controller;
   const request: PlaygroundRunRequest & { input: string } = {
     debug: state.debug,
     input: inputText,
-    inputFormat: state.inputFormatOverride,
-    outputFormat: state.outputFormatOverride,
+    inputFormat: effectiveInputFormat,
+    outputFormat: effectiveOutputFormat,
     moldArgs: state.moldArgs ? state.moldArgs.split("\n") : undefined,
     signal: controller.signal,
   };
@@ -530,7 +544,7 @@ async function runOnce(generation: number): Promise<void> {
   }
 
   const t0 = Date.now();
-  const result = await runPlayground(request, currentOpenLocalMold());
+  const result = await runPlayground(request, currentUnsavedLocalMold());
   const elapsed = Date.now() - t0;
   if (nonLiveRunController === controller) nonLiveRunController = undefined;
   if (!isCurrentExecution(generation) || currentPanel !== panel || controller.signal.aborted) return;
@@ -568,8 +582,7 @@ async function runLive(generation: number): Promise<void> {
 
   const inputText = state.inputText;
   const runGeneration = state.changeGeneration;
-  const detected = detectFormat(inputText, "");
-  const effectiveInputFormat = state.inputFormatOverride ?? detected;
+  const effectiveInputFormat = state.inputFormatOverride ?? detectedInputFormat(inputText);
   const effectiveOutputFormat = state.outputFormatOverride ?? effectiveInputFormat;
   const request: ShapeArgsInput = {
     debug: state.debug,
@@ -622,8 +635,8 @@ function normalizeErrorMessage(message: string): { summary: string; details: str
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  const summary =
-    lines.find((line) => !/^\[watch]\s+run #\d+ failed\b/.test(line)) ?? lines[0] ?? "Fimod returned an error.";
+  const meaningful = lines.filter((line) => !/^\[watch]\s+run #\d+ failed\b/.test(line));
+  const summary = stderrCause(meaningful.join("\n")) ?? lines[0] ?? "Fimod returned an error.";
   return { summary, details };
 }
 
@@ -744,7 +757,7 @@ async function copyOutput(): Promise<void> {
 async function saveOutput(): Promise<void> {
   const output = state.lastOutput ? { ...state.lastOutput } : undefined;
   if (!output) return;
-  const ext = output.format ?? "txt";
+  const ext = fileExtensionForFormat(output.format);
   const defaultUri = vscode.workspace.workspaceFolders?.[0]
     ? vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, `playground-output.${ext}`)
     : undefined;

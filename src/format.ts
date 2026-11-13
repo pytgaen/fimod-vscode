@@ -1,31 +1,6 @@
 import * as vscode from "vscode";
 
-const LANG_FORMAT_MAP: Record<string, string> = {
-  json: "json",
-  jsonc: "json",
-  yaml: "yaml",
-  toml: "toml",
-  csv: "csv",
-  plaintext: "txt",
-};
-
-export function detectFormat(text: string, languageId: string): string | undefined {
-  if (LANG_FORMAT_MAP[languageId]) {
-    return LANG_FORMAT_MAP[languageId];
-  }
-
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    return "json";
-  }
-  if (trimmed.startsWith("---")) {
-    return "yaml";
-  }
-  if (/^\[[\w.-]+\]/m.test(trimmed)) {
-    return "toml";
-  }
-  return undefined;
-}
+export { detectFormat, fileExtensionForFormat, formatFromPath } from "./formatDetect.js";
 
 export const FORMATS = ["json", "json-compact", "ndjson", "yaml", "toml", "csv", "txt", "lines", "raw"];
 

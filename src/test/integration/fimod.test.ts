@@ -205,4 +205,55 @@ suite("fimod error formatting", () => {
     assert.ok(details.includes("Traceback (most recent call last):"), details);
     assert.ok(details.includes("ValueError: boom"), details);
   });
+
+  test("an [ERROR] message wins over an earlier [INFO] line", () => {
+    const stderr = "[INFO] loading 3 rows\n[ERROR] input has no id column\n";
+    const result: FimodResult = { stdout: "", stderr, exitCode: 1, messages: parseStderr(stderr) };
+    assert.strictEqual(extractErrorSummary(result), "input has no id column");
+  });
+
+  test("an untagged CLI error reports its innermost cause", () => {
+    const stderr =
+      "Error: in step 1/1 (-e 'data[\"nmae\"]')\n\nCaused by:\n    Python error in mold:\n" +
+      '    Traceback (most recent call last):\n      File "mold.py", line 2, in transform\n    KeyError: nmae\n';
+    const result: FimodResult = { stdout: "", stderr, exitCode: 1, messages: parseStderr(stderr) };
+    assert.strictEqual(
+      formatFimodErrorMessage("Fimod transform failed", result),
+      "Fimod transform failed: KeyError: nmae (exit 1).",
+    );
+  });
+});
+
+suite("listMolds registry field", () => {
+  setup(() => invalidateMoldCache());
+
+  test("reads the registry each mold comes from", async () => {
+    const molds = await listMolds();
+    assert.deepStrictEqual(
+      molds.map((mold) => [mold.name, mold.registry]),
+      [
+        ["test-mold", "local"],
+        ["shared", "primary"],
+        ["shared", "secondary"],
+      ],
+    );
+  });
+});
+
+suite("minimum version guard", () => {
+  teardown(() => {
+    delete process.env.FAKE_FIMOD_VERSION;
+    invalidateFimodVersionGuard();
+  });
+
+  test("re-checks a rejected binary so an upgrade applies without reloading", async () => {
+    invalidateFimodVersionGuard();
+    process.env.FAKE_FIMOD_VERSION = "0.1.0";
+    const rejected = await runFimodQuiet(["shape"], "{}");
+    assert.strictEqual(rejected.exitCode, 126);
+
+    process.env.FAKE_FIMOD_VERSION = "1.2.3";
+    const accepted = await runFimodQuiet(["shape"], "{}");
+    assert.strictEqual(accepted.exitCode, 0, accepted.stderr);
+  });
 });

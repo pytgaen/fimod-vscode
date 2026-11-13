@@ -1,6 +1,19 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
-import { inlineScriptItems } from "../../moldPicker.js";
+import { inlineScriptItems, registryMoldRefs } from "../../moldPicker.js";
+
+suite("registry mold references", () => {
+  test("qualifies only names exposed by several registries", () => {
+    assert.deepStrictEqual(
+      registryMoldRefs([
+        { name: "test-mold", registry: "local" },
+        { name: "shared", registry: "primary" },
+        { name: "shared", registry: "secondary" },
+      ]),
+      ["@test-mold", "@primary/shared", "@secondary/shared"],
+    );
+  });
+});
 
 suite("inline script picker items", () => {
   test("adds an executable inline script choice when enabled", () => {

@@ -1,4 +1,4 @@
-import { runFimod, runFimodQuiet, handleFimodError } from "./fimod.js";
+import { extractErrorSummary, getOutputChannel, runFimod, runFimodQuiet, handleFimodError } from "./fimod.js";
 import { configuredHttpOptions } from "./httpSettings.js";
 import { createTTLCache, httpGet, safeJsonParse } from "./util.js";
 
@@ -18,13 +18,22 @@ export interface RegistryMold {
   description: string;
 }
 
+export interface MoldArg {
+  name: string;
+  description: string;
+  /** Declared type (`str`, `int`, `float`, `bool`, `json`); absent for untyped args. */
+  type?: string;
+  optional?: boolean;
+  default?: string;
+}
+
 export interface MoldDetail {
   name: string;
   registry?: string;
   description: string;
   sourcePath?: string;
   readmePath?: string;
-  args: { name: string; description: string }[];
+  args: MoldArg[];
   inputFormat?: string;
   outputFormat?: string;
 }
@@ -86,19 +95,49 @@ export async function showMold(name: string, registry?: string): Promise<MoldDet
     return undefined;
   }
 
-  const raw = safeJsonParse<any>(result.stdout, null);
+  return parseMoldDetail(result.stdout);
+}
+
+/**
+ * Metadata of a mold file, read by fimod itself. Failures are only logged: callers
+ * fall back to what they can read from the file.
+ */
+export async function showMoldFile(fsPath: string): Promise<MoldDetail | undefined> {
+  const result = await runFimodQuiet(["mold", "show", "--path", fsPath, "--output-format", "json"]);
+  if (result.exitCode !== 0) {
+    getOutputChannel().appendLine(`Could not read mold metadata for ${fsPath}: ${extractErrorSummary(result)}`);
+    return undefined;
+  }
+  return parseMoldDetail(result.stdout);
+}
+
+function parseMoldArg(raw: any): MoldArg | undefined {
+  if (!raw || typeof raw.name !== "string") return undefined;
+  return {
+    name: raw.name,
+    description: typeof raw.description === "string" ? raw.description : "",
+    ...(typeof raw.type === "string" ? { type: raw.type } : {}),
+    ...(typeof raw.optional === "boolean" ? { optional: raw.optional } : {}),
+    ...(raw.default !== undefined && raw.default !== null ? { default: String(raw.default) } : {}),
+  };
+}
+
+function parseMoldDetail(stdout: string): MoldDetail | undefined {
+  const raw = safeJsonParse<any>(stdout, null);
   if (!raw) {
     return undefined;
   }
   return {
     name: raw.name ?? "",
-    registry: raw.registry,
+    registry: raw.registry ?? undefined,
     description: raw.description ?? "",
     sourcePath: raw.source_path ?? undefined,
     readmePath: raw.readme_path ?? undefined,
     inputFormat: raw.input_format ?? undefined,
     outputFormat: raw.output_format ?? undefined,
-    args: raw.args ?? [],
+    args: Array.isArray(raw.args)
+      ? raw.args.map(parseMoldArg).filter((arg: MoldArg | undefined): arg is MoldArg => arg !== undefined)
+      : [],
   };
 }
 

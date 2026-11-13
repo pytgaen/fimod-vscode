@@ -5,7 +5,7 @@ import * as path from "node:path";
 import type { AddressInfo } from "node:net";
 import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import * as vscode from "vscode";
-import { downloadToFile } from "../../binary.js";
+import { createDownloadWorkDir, downloadToFile } from "../../binary.js";
 import { configuredBinaryDownloadLimits, configuredHttpOptions } from "../../httpSettings.js";
 
 async function withHttpServer(handler: http.RequestListener, run: (baseUrl: string) => Promise<void>): Promise<void> {
@@ -137,6 +137,20 @@ suite("bounded binary downloads", () => {
       assert.strictEqual(await exists(`${destination}.part`), false);
     } finally {
       await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+});
+
+suite("binary download work directory", () => {
+  test("is created inside the storage directory so the final rename stays on one filesystem", async () => {
+    const storageRoot = await mkdtemp(path.join(os.tmpdir(), "fimod-storage-"));
+    const storageDir = path.join(storageRoot, "not-yet-created");
+    try {
+      const workDir = await createDownloadWorkDir(storageDir);
+      assert.strictEqual(path.dirname(workDir), storageDir);
+      assert.ok(await exists(workDir));
+    } finally {
+      await rm(storageRoot, { recursive: true, force: true });
     }
   });
 });

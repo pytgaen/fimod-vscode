@@ -66,7 +66,7 @@ suite("runPlayground", () => {
         expression: ".",
       });
       assert.strictEqual(result.kind, "error");
-      assert.strictEqual(result.errorSummary, "transform failed");
+      assert.strictEqual(result.errorSummary, "ValueError: boom");
       assert.ok(result.errorDetails.includes("Traceback (most recent call last):"), result.errorDetails);
       assert.ok(result.errorDetails.includes("ValueError: boom"), result.errorDetails);
     } finally {

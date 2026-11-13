@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { listMolds, MoldItem } from "./fimod.js";
 import { FORMATS } from "./format.js";
 import type { LocalMoldNode } from "./localMoldsTree.js";
+import { qualifyRegistryMoldRef } from "./util.js";
 
 interface ChoiceQuickPickItem extends vscode.QuickPickItem {
   choice?: PickResult["choice"];
@@ -53,12 +54,25 @@ function choiceDescription(choice: PickResult["choice"], fallback?: string): str
   }
 }
 
+/**
+ * CLI references for registry molds. A name exposed by several registries is
+ * qualified as `@registry/name`, so each entry runs the mold it shows.
+ */
+export function registryMoldRefs(molds: MoldItem[]): string[] {
+  const counts = new Map<string, number>();
+  for (const m of molds) counts.set(m.name, (counts.get(m.name) ?? 0) + 1);
+  return molds.map((m) =>
+    (counts.get(m.name) ?? 0) > 1 && m.registry ? qualifyRegistryMoldRef(m.name, m.registry) : `@${m.name}`,
+  );
+}
+
 function moldsToQuickPickItems(molds: MoldItem[]): ChoiceQuickPickItem[] {
-  return molds.map((m) => {
-    const choice: PickResult["choice"] = { type: "mold", name: `@${m.name}` };
+  const refs = registryMoldRefs(molds);
+  return molds.map((m, index) => {
+    const choice: PickResult["choice"] = { type: "mold", name: refs[index] };
     return {
       label: choiceLabel(choice),
-      description: choiceDescription(choice),
+      description: choiceDescription(choice, m.registry),
       detail: m.description || undefined,
       choice,
     };

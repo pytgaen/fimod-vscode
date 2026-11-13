@@ -2,7 +2,6 @@ import * as vscode from "vscode";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
 import * as http from "node:http";
 import * as https from "node:https";
 import * as crypto from "node:crypto";
@@ -201,6 +200,19 @@ function downloadResponseToFile(
   });
 }
 
+/**
+ * Working directory for a binary download, created inside the extension storage.
+ *
+ * The extracted binary is renamed into `<storage>/bin`. A rename cannot cross
+ * filesystems (EXDEV), which happens when the system temporary directory is a
+ * separate mount such as tmpfs, so the work directory must share the destination's
+ * filesystem.
+ */
+export async function createDownloadWorkDir(storageDir: string): Promise<string> {
+  await fsp.mkdir(storageDir, { recursive: true });
+  return await fsp.mkdtemp(path.join(storageDir, "download-"));
+}
+
 export async function resolveLatestVersion(): Promise<string> {
   // Try the redirect-based VERSION file (no rate limit, mirrors install.sh)
   const r = await httpGet(`${RELEASES_BASE}/latest/download/VERSION`, configuredHttpOptions());
@@ -298,7 +310,7 @@ export async function downloadBinary(ctx: vscode.ExtensionContext, version?: str
       const sumsName = `fimod-${v}-sha256sums.txt`;
       const sumsUrl = `${RELEASES_BASE}/download/${v}/${sumsName}`;
 
-      const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "fimod-dl-"));
+      const tmpDir = await createDownloadWorkDir(ctx.globalStorageUri.fsPath);
       try {
         const archivePath = path.join(tmpDir, asset);
 

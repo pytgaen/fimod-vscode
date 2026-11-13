@@ -192,6 +192,78 @@ suite("Mold Detail Playground handoff", () => {
     await pendingChange;
   });
 
+  test("a workspace mold shows the arguments fimod reads from its directives", async () => {
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), "fimod-mold-detail-args-"));
+    const moldPath = path.join(tempDir, "threshold.py");
+    try {
+      await writeFile(
+        moldPath,
+        '# fimod: arg=threshold:int "Minimum score"\n# fimod: arg=dry_run:bool?=false "Skip filtering"\n' +
+          '"""Filter rows by score."""\ndef transform(data, args, **_):\n    return data\n',
+      );
+      await vscode.commands.executeCommand("fimod.moldShowDetail", { name: "threshold", localPath: moldPath });
+
+      const html = testing.moldDetail.getHtml() ?? "";
+      assert.ok(html.includes("<code>threshold</code></td><td>int</td>"), html);
+      assert.ok(html.includes("<code>dry_run</code></td><td>bool, optional</td><td><code>false</code>"), html);
+      assert.ok(html.includes("Minimum score"), html);
+    } finally {
+      testing.moldDetail.dispose();
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a saved mold runs from its own path and an unsaved edit runs from a copy", async () => {
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), "fimod-playground-mold-path-"));
+    const moldPath = path.join(tempDir, "templated.py");
+    const inputPath = path.join(tempDir, "deploy.yaml");
+    process.env.FAKE_FIMOD_ECHO_ARGS = "1";
+    const moldArg = (): string | undefined => {
+      const output = testing.playground.getSnapshot().lastOutput?.text;
+      if (!output) return undefined;
+      const args = (JSON.parse(output) as { args: string[] }).args;
+      return args[args.indexOf("-m") + 1];
+    };
+
+    try {
+      await writeFile(moldPath, "def transform(data, **_):\n    return data\n");
+      await writeFile(inputPath, "name: api\nreplicas: 2\n");
+      const doc = await vscode.workspace.openTextDocument(moldPath);
+      await vscode.window.showTextDocument(doc);
+
+      await testing.playground.open({
+        moldRef: { kind: "mold", cliArg: moldPath, displayName: "templated.py", fsPath: moldPath },
+        inputUri: vscode.Uri.file(inputPath),
+      });
+      await testing.playground.setLive(false);
+      await testing.playground.run();
+      await waitFor(() => moldArg() === moldPath, "A saved mold should run from its real path");
+
+      const output = testing.playground.getSnapshot().lastOutput?.text ?? "";
+      const args = (JSON.parse(output) as { args: string[] }).args;
+      assert.strictEqual(args[args.indexOf("--input-format") + 1], "yaml", "The .yaml input format was not passed");
+
+      const editor = await vscode.window.showTextDocument(doc);
+      await editor.edit((edit) => edit.insert(new vscode.Position(0, 0), "# unsaved edit\n"));
+      assert.ok(doc.isDirty);
+      await testing.playground.run();
+      await waitFor(() => {
+        const arg = moldArg();
+        return arg !== undefined && arg !== moldPath && path.basename(arg) === "templated.py";
+      }, "An unsaved mold should run from a temporary copy");
+    } finally {
+      delete process.env.FAKE_FIMOD_ECHO_ARGS;
+      testing.playground.dispose();
+      const doc = vscode.workspace.textDocuments.find((candidate) => candidate.uri.fsPath === moldPath);
+      if (doc) {
+        await vscode.window.showTextDocument(doc);
+        await vscode.commands.executeCommand("workbench.action.files.revert");
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      }
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   test("an obsolete detail load cannot replace a newer selection or handoff", async () => {
     const tempDir = await mkdtemp(path.join(os.tmpdir(), "fimod-mold-detail-race-"));
     const oldPath = path.join(tempDir, "old.py");

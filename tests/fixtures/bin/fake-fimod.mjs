@@ -3,6 +3,24 @@
 // Behaviour is controlled by FAKE_FIMOD_MODE env var (default: "ok").
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+
+// Subset of fimod's `# fimod: arg=name[:type[?][=default]] "description"` directive.
+function parseArgDirectives(source) {
+  const result = [];
+  for (const line of source.split("\n")) {
+    const m = line.match(/^#\s*fimod:\s*arg=(\w+)(?::(\w+)(\?)?(?:=(\S+))?)?\s*(?:"([^"]*)")?/);
+    if (!m) continue;
+    const [, name, type, optional, defaultValue, description] = m;
+    result.push({
+      name,
+      description: description ?? "",
+      ...(type ? { type, optional: Boolean(optional) } : {}),
+      ...(defaultValue !== undefined ? { default: defaultValue } : {}),
+    });
+  }
+  return result;
+}
 
 const args = process.argv.slice(2);
 if (args[0] === "--debug") {
@@ -10,16 +28,19 @@ if (args[0] === "--debug") {
 }
 const mode = process.env.FAKE_FIMOD_MODE ?? "ok";
 
+// Error output mirrors fimod 0.12: `Error: <context>` then a `Caused by:` chain,
+// with the most specific cause on the last line.
 function handleShape() {
   if (mode === "error") {
-    process.stderr.write("[FAIL] something went wrong\n");
+    process.stderr.write("Error: something went wrong\n");
     process.exit(1);
   }
   if (mode === "traceback-error") {
-    process.stderr.write("[FAIL] transform failed\n");
-    process.stderr.write("Traceback (most recent call last):\n");
-    process.stderr.write('  File "upper.py", line 4, in shape\n');
-    process.stderr.write("ValueError: boom\n");
+    process.stderr.write("Error: in step 1/1 (upper.py)\n\nCaused by:\n");
+    process.stderr.write("    Python error in mold:\n");
+    process.stderr.write("    Traceback (most recent call last):\n");
+    process.stderr.write('      File "upper.py", line 4, in transform\n');
+    process.stderr.write("    ValueError: boom\n");
     process.exit(1);
   }
   const inputIndex = args.indexOf("-i");
@@ -56,6 +77,9 @@ function writeShapeOutput(input) {
   } catch {
     // Preserve non-JSON input as-is.
   }
+  if (process.env.FAKE_FIMOD_ECHO_ARGS === "1") {
+    output = JSON.stringify({ args }) + "\n";
+  }
 
   let finished = false;
   const cancel = () => {
@@ -86,22 +110,44 @@ function writeShapeOutput(input) {
 if (args[0] === "--version") {
   setTimeout(
     () => {
-      process.stdout.write("fimod 1.2.3\n");
+      process.stdout.write(`fimod ${process.env.FAKE_FIMOD_VERSION ?? "1.2.3"}\n`);
       process.exit(0);
     },
     Math.max(0, Number(process.env.FAKE_FIMOD_VERSION_DELAY_MS ?? 0)),
   );
 } else if (args[0] === "mold" && args[1] === "list") {
   if (mode === "error") {
-    process.stderr.write("[FAIL] something went wrong\n");
+    process.stderr.write("Error: something went wrong\n");
     process.exit(1);
   }
-  const molds = [{ name: "test-mold", description: "A test mold", source: "local" }];
+  const molds = [
+    { name: "test-mold", registry: "local", priority: "P0", description: "A test mold" },
+    { name: "shared", registry: "primary", priority: "P10", description: "Shared mold (primary)" },
+    { name: "shared", registry: "secondary", priority: "P99", description: "Shared mold (secondary)" },
+  ];
   process.stdout.write(JSON.stringify(molds) + "\n");
   process.exit(0);
 } else if (args[0] === "mold" && args[1] === "show") {
   const registryIndex = args.indexOf("--registry");
-  const registry = registryIndex >= 0 ? args[registryIndex + 1] : undefined;
+  const registry = registryIndex >= 0 ? args[registryIndex + 1] : null;
+  const pathIndex = args.indexOf("--path");
+  if (pathIndex >= 0) {
+    const file = args[pathIndex + 1];
+    const source = readFileSync(file, "utf8");
+    process.stdout.write(
+      JSON.stringify({
+        name: basename(file).replace(/\.py$/, ""),
+        registry: null,
+        description: source.match(/"""([\s\S]*?)"""/)?.[1]?.trim() ?? "",
+        source_path: file,
+        readme_path: null,
+        input_format: null,
+        output_format: null,
+        args: parseArgDirectives(source),
+      }) + "\n",
+    );
+    process.exit(0);
+  }
   process.stdout.write(
     JSON.stringify({
       name: args[2] ?? "test-mold",

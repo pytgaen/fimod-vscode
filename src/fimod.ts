@@ -10,16 +10,14 @@ import {
   parseFimodVersion,
   safeJsonParse,
 } from "./util.js";
+import { parseStderr, stderrCause, type FimodMessage } from "./stderr.js";
+
+export { parseStderr, type FimodMessage } from "./stderr.js";
 
 let extensionContext: vscode.ExtensionContext | undefined;
 
 export function setExtensionContext(ctx: vscode.ExtensionContext): void {
   extensionContext = ctx;
-}
-
-export interface FimodMessage {
-  level: "info" | "warn" | "error" | "fail" | "print";
-  text: string;
 }
 
 export interface FimodResult {
@@ -64,33 +62,12 @@ export function getFimodBinaryPath(): string {
   return "fimod";
 }
 
-const MSG_RE = /^\[(info|warn|error|FAIL)]\s*(.*)$/;
-
-export function parseStderr(stderr: string): FimodMessage[] {
-  if (!stderr.trim()) {
-    return [];
-  }
-  return stderr
-    .trim()
-    .split("\n")
-    .map((line) => {
-      const m = line.match(MSG_RE);
-      if (m) {
-        return { level: m[1].toLowerCase() as FimodMessage["level"], text: m[2] };
-      }
-      return { level: "print" as const, text: line };
-    });
-}
-
-interface VersionGuardCache {
-  bin: string;
-  result?: FimodResult;
-}
-
-let versionGuardCache: VersionGuardCache | undefined;
+// Only a successful check is cached: a failing binary is re-checked on the next call,
+// so upgrading fimod outside VS Code takes effect without reloading the window.
+let versionGuardPassedFor: string | undefined;
 
 export function invalidateFimodVersionGuard(): void {
-  versionGuardCache = undefined;
+  versionGuardPassedFor = undefined;
 }
 
 function isVersionCommand(args: string[]): boolean {
@@ -114,25 +91,19 @@ function cancelledFimodResult(stdout = "", stderr = ""): FimodResult {
 
 async function checkMinimumVersion(bin: string, signal?: AbortSignal): Promise<FimodResult | undefined> {
   if (signal?.aborted) return cancelledFimodResult();
-  if (versionGuardCache?.bin === bin) {
-    return versionGuardCache.result;
+  if (versionGuardPassedFor === bin) {
+    return undefined;
   }
 
   const versionResult = await execFimod(["--version"], undefined, { signal, skipVersionGuard: true });
-  if (versionResult.cancelled) return versionResult;
-  if (versionResult.exitCode !== 0) {
-    versionGuardCache = { bin, result: versionResult };
-    return versionResult;
-  }
+  if (versionResult.cancelled || versionResult.exitCode !== 0) return versionResult;
 
   const version = parseFimodVersion(versionResult.stdout);
   if (!version || !isVersionAtLeast(version, MIN_FIMOD_VERSION)) {
-    const result = versionGuardError(version);
-    versionGuardCache = { bin, result };
-    return result;
+    return versionGuardError(version);
   }
 
-  versionGuardCache = { bin };
+  versionGuardPassedFor = bin;
   return undefined;
 }
 
@@ -221,12 +192,7 @@ export function logStderr(result: FimodResult): void {
   }
 }
 
-const DIAGNOSTIC_PREFIX_RE = /^\[(info|warn|error|FAIL)]\s*/i;
 const MAX_ERROR_SUMMARY_LENGTH = 220;
-
-function stripDiagnosticPrefix(line: string): string {
-  return line.replace(DIAGNOSTIC_PREFIX_RE, "").trim();
-}
 
 function truncateSummary(text: string): string {
   const singleLine = text.replace(/\s+/g, " ").trim();
@@ -240,8 +206,8 @@ export function extractErrorSummary(result: FimodResult): string {
   if (result.processError) return truncateSummary(result.processError);
   const tagged = result.messages.filter((m) => m.level === "error" || m.level === "fail").map((m) => m.text);
   if (tagged.length > 0) return truncateSummary(tagged.join(" / "));
-  const firstLine = result.stderr.split("\n").find((l) => l.trim());
-  if (firstLine) return truncateSummary(stripDiagnosticPrefix(firstLine));
+  const cause = stderrCause(result.stderr);
+  if (cause) return truncateSummary(cause);
   return `exit ${result.exitCode}`;
 }
 
@@ -291,7 +257,7 @@ export function handleFimodError(result: FimodResult, contextMessage: string): b
 
 export interface MoldItem {
   name: string;
-  source?: string;
+  registry?: string;
   description?: string;
 }
 
@@ -316,7 +282,7 @@ export async function listMolds(): Promise<MoldItem[]> {
   const items: MoldItem[] = Array.isArray(parsed)
     ? parsed.map((m: any) => ({
         name: typeof m === "string" ? m : (m.name ?? ""),
-        source: m.source,
+        registry: m.registry ?? undefined,
         description: m.description ?? m.doc ?? "",
       }))
     : [];

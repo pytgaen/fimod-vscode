@@ -66,7 +66,12 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     return;
   }
 
-  const detected = detectFormat(text, editor.document.languageId);
+  const documentUri = editor.document.uri;
+  const detected = detectFormat(
+    text,
+    editor.document.languageId,
+    documentUri.scheme === "file" ? documentUri.fsPath : undefined,
+  );
 
   const localMolds = localMoldsTreeProvider ? await localMoldsTreeProvider.getChildren() : [];
   const pick = options?.choice

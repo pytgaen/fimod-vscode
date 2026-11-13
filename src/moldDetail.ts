@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import MarkdownIt from "markdown-it";
 
 import { hljs } from "./hljsSetup.js";
-import { showMold, fetchReadme, MoldDetail } from "./registry.js";
+import { showMold, showMoldFile, fetchReadme, type MoldArg, type MoldDetail } from "./registry.js";
 import { extractDocstring } from "./localMoldsTree.js";
 import { openPlayground, type PlaygroundMoldRef } from "./playgroundPanel.js";
 import { escapeHtml, getNonce, qualifyRegistryMoldRef } from "./util.js";
@@ -71,11 +71,15 @@ export async function showMoldDetailView(moldRef: {
       return;
     }
     if (generation !== loadGeneration) return;
+    const metadata = await showMoldFile(moldRef.localPath);
+    if (generation !== loadGeneration) return;
     detail = {
       name: moldRef.name,
-      description: extractDocstring(localSource) ?? "",
+      description: metadata?.description || extractDocstring(localSource) || "",
       sourcePath: moldRef.localPath,
-      args: [],
+      args: metadata?.args ?? [],
+      inputFormat: metadata?.inputFormat,
+      outputFormat: metadata?.outputFormat,
     };
   } else {
     const resolved = await showMold(moldRef.name, moldRef.registry);
@@ -168,6 +172,13 @@ export function createMoldDetailTestingApi(): MoldDetailTestingApi {
   };
 }
 
+function argRowHtml(arg: MoldArg): string {
+  // Untyped args carry no type or requirement information.
+  const type = arg.type ? `${arg.type}${arg.optional ? ", optional" : ""}` : "";
+  const defaultValue = arg.default !== undefined ? `<code>${escapeHtml(arg.default)}</code>` : "";
+  return `<tr><td><code>${escapeHtml(arg.name)}</code></td><td>${escapeHtml(type)}</td><td>${defaultValue}</td><td>${escapeHtml(arg.description)}</td></tr>`;
+}
+
 function buildHtml(
   detail: MoldDetail,
   sourceCode: string | undefined,
@@ -182,8 +193,8 @@ function buildHtml(
   let argsHtml = "";
   if (detail.args.length > 0) {
     argsHtml = `<h2>Arguments</h2><table class="args-table">
-      <tr><th>Name</th><th>Description</th></tr>
-      ${detail.args.map((arg) => `<tr><td><code>${escapeHtml(arg.name)}</code></td><td>${escapeHtml(arg.description)}</td></tr>`).join("")}
+      <tr><th>Name</th><th>Type</th><th>Default</th><th>Description</th></tr>
+      ${detail.args.map(argRowHtml).join("")}
     </table>`;
   }
 
