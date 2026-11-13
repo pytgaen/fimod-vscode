@@ -2,13 +2,15 @@
 
 Date: 2026-11-13
 
+Last updated: 2026-11-13, after commits `a05f197` to `d545269` on `fix/review-findings`
+
 ## Scope
 
 This note summarises a review of the extension held on 12 and 13 November 2026. It covers the product value of the extension inside VS Code, the logic, ergonomics, discoverability and performance of the current features, and the defects found along the way.
 
 - **State reviewed:** branch `chore/agentic-config` at `13abaf2` (extension `0.3.0-beta.1`). Line numbers refer to that commit.
 - **CLI used for reproductions:** the installed `fimod 0.12.1` standard build. The CLI repository was read at `feat/monty-1.6.0` (`4e42849`, fimod 0.13.0).
-- **Status:** findings and proposals only. Nothing in this note has been implemented and no tracked file was changed.
+- **Status:** the findings below describe `13abaf2`. The fixes made since are listed under [Resolution status](#resolution-status) and marked where each finding appears.
 
 The review covered the public surfaces: Shape, Playground, the Registry Molds and Workspace Molds trees, Mold Detail, and managed-binary installation. Three terms recur below:
 
@@ -18,9 +20,8 @@ The review covered the public surfaces: Shape, Playground, the Registry Molds an
 
 ### What was run
 
-- `npm ci`, `npm run typecheck`, `npm run lint` and the 70 unit tests all pass.
-- Reproductions were run against the CLI binary, replaying the extension's logic where needed. The extension itself was never launched.
-- The integration tests were not run, because they open VS Code windows on the desktop.
+- During the review: `npm ci`, `npm run typecheck`, `npm run lint` and the 70 unit tests all passed. Reproductions were run against the CLI binary, replaying the extension's logic where needed. The extension itself was never launched, and the integration tests were not run.
+- During the fixes: the full suite ran after each change, ending at 85 unit and 111 integration tests, together with typecheck, lint, the Prettier check and `npm run package`.
 
 ### Evidence labels
 
@@ -38,6 +39,48 @@ The foundation is sound. The CLI stays the single source of truth, the split bet
 The extension serves the person who _applies_ a mold well and the person who _writes_ one poorly. The CLI roadmap places the lasting value in "write, test, publish", which is the part the extension covers least.
 
 Three high-severity bugs and one real performance problem on large outputs were found. Several ergonomic details undermine Shape, the feature a new user meets first.
+
+## Resolution status
+
+Work done on branch `fix/review-findings`, created from `13abaf2`. Nothing has been pushed.
+
+| Commit    | Content                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `a05f197` | Dependency update, CI and release workflows on Node 22                                   |
+| `fc03a19` | Fixes for the eight bugs listed under [Bugs](#bugs), with tests and a realistic fake CLI |
+| `ad2e81f` | This note                                                                                |
+| `d545269` | The managed binary becomes fimod's fast build                                            |
+
+### Dependencies (`a05f197`)
+
+- The runtime audit had regressed since August: `markdown-it` (high) and `smol-toml` (moderate). CI runs `npm audit --omit=dev --audit-level=moderate`, so it would have failed. Updating within the existing ranges fixed both; the runtime audit is clean.
+- Major versions adopted: mocha 12, `@vscode/test-electron` 3, `@vscode/test-cli` 0.0.15, `@vscode/vsce` 4, `markdown-it` 15 (it ships its own types, so `@types/markdown-it` was removed) and `@types/yauzl` 3, now a dev dependency.
+- These tools require Node 22. The CI and release workflows moved from Node 20 to 22; `mise` already used 22.
+- `@types/vscode` is pinned to `1.85.0`. The range update had raised it to 1.146, which allows APIs missing from the declared minimum VS Code and makes `vsce` refuse to package.
+- Prettier 3.10 reformats union types; three files were reformatted so the pre-commit check passes.
+
+Still open:
+
+- 14 moderate advisories remain in development tools (`glob` and `minimatch`, pulled by eslint, mocha and vsce). The fixed versions are new majors those tools do not accept yet. They are not in the VSIX and CI does not audit them.
+- `@types/node` is at 25 while VS Code 1.85 runs Node 18 and esbuild targets `node18`. Aligning it is a separate decision.
+- TypeScript 7 was not adopted.
+
+### Bugs (`fc03a19`)
+
+All eight bugs are fixed and each has a test; see the Status column under [Bugs](#bugs). Two choices made with the maintainer:
+
+- A saved mold runs from its real path; only an editor with unsaved changes goes through a temporary copy. A templated mold therefore works once saved, but not while it has unsaved edits.
+- The source of a GitHub registry mold is still not shown: `fimod mold show` returns no source location for it. This needs a field in the CLI.
+
+The fake CLI now mirrors fimod 0.12 output: upper-case levels, `Error:` followed by a `Caused by:` chain, the `registry` field, and `mold show --path`. That gap is what hid two of the bugs.
+
+The same commit also fixes two items listed under ergonomics: the error toast now gives the cause, and Shape detects CSV and TOML from the file extension.
+
+### Managed binary (`d545269`)
+
+The managed binary is now `fimod-fast`, installed under the same path, `<storage>/bin/fimod`. Checked against the real v0.13.0 release: the archive contains `fimod-fast`, its checksum matches the published file, and it answers `fimod 0.13.0 fast (Monty 1.5.0)` in 2 to 4 ms. The archive grows from 3.8 to 7.9 MB.
+
+By maintainer decision there is no migration and no setting: a managed standard build switches at the next fimod update, or immediately with `Fimod: Download / Update Binary`. A `fimod` on `PATH` or set with `fimod.binaryPath` is unchanged.
 
 ## Claymation
 
@@ -109,10 +152,10 @@ What works: the activity-bar icon, the empty states with a setup link, and a Com
 - **The diff cannot be read in full.** The diff opens and a modal "Apply this transform?" follows immediately (`src/shape.ts:150-152`). A modal blocks the window, so the diff cannot be scrolled. Read in code.
 - **Options come before history** in the picker. `Ctrl+Shift+M` then Enter opens the format choice, not the last transformation.
 - **Toggling an option recreates the picker** (`src/moldPicker.ts:550-570`), which loses an expression already typed.
-- **The error toast does not give the cause.** The extension shows the first line of stderr while the cause is on the last one. Reproduced.
+- **The error toast does not give the cause.** The extension shows the first line of stderr while the cause is on the last one. Reproduced. _Fixed in `fc03a19`._
 - **An expression cannot be edited after a failure.** History re-runs it as is and nothing prefills the input, so fixing a typo means retyping everything.
 - **Shape passes no `--arg`** (`src/shape.ts:103-110`). A mold with a required typed argument fails with `arg error: threshold is required (expected int)` and cannot be applied from Shape. The extension already receives the argument metadata from `fimod mold show`.
-- **CSV and TOML detection.** `detectFormat` reads the editor language and never the file extension (`src/format.ts:12-28`). Without a dedicated VS Code extension, a `.csv` file is plain text and is sent as `txt`. To confirm.
+- **CSV and TOML detection.** `detectFormat` reads the editor language and never the file extension (`src/format.ts:12-28`). Without a dedicated VS Code extension, a `.csv` file is plain text and is sent as `txt`. To confirm. _Fixed in `fc03a19`: the file extension now takes precedence over the plain-text language._
 
 What works: the edit stays undoable, the document version is re-checked before applying, and the status bar is silent while the binary is healthy.
 
@@ -136,31 +179,31 @@ What works: the last valid output stays visible after an error, empty states pul
 
 ## Bugs
 
-| Severity | Defect                                                                                                                                                                                              | Evidence                                                                                          |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| High     | Managed-binary installation fails when the temporary directory and the extension storage are on different filesystems. `src/binary.ts:328` renames from one to the other.                           | Reproduced: `EXDEV: cross-device link not permitted`. Not visible under WSL, which uses one disk. |
-| High     | In the Playground, YAML, CSV or TOML input fails unless the format is set by hand. The loaded file's extension is ignored and fimod falls back to JSON (`src/playgroundPanel.ts:507`).              | Reproduced: `expected ident at line 1 column 2`.                                                  |
-| High     | A mold open in an editor tab is copied alone into a temporary directory before each run (`src/playgroundEngine.ts:16-29`, `src/playgroundWatch.ts:143-148`). Files next to it are no longer found.  | Reproduced with `git_changelog`: `Cannot resolve template path`. The same mold, closed, works.    |
-| Medium   | Message levels are never recognised. The CLI writes `[INFO]`, `[WARN]`, `[ERROR]`; the pattern in `src/fimod.ts:67` only accepts lower case, and `[FAIL]` does not exist in the CLI.                | Reproduced: an info line is reported as the error.                                                |
-| Medium   | Mold Detail never shows the arguments of a workspace mold (`src/moldDetail.ts:74-79`), nor the source of a GitHub registry mold.                                                                    | `fimod mold show` returns `"source_path": null` for `pick_fields`.                                |
-| Low      | `listMolds()` reads `source` where the CLI returns `registry` (`src/fimod.ts:319`). The Shape picker builds `@name` without a registry, so two molds with the same name give two identical entries. | Read in code.                                                                                     |
-| Low      | "Save Output" proposes `playground-output.json-compact`: the format name is used as the file extension (`src/playgroundPanel.ts:747-749`).                                                          | Read in code.                                                                                     |
-| Low      | After an outdated fimod on `PATH` is upgraded, the extension keeps rejecting it until the window is reloaded (`src/fimod.ts:115-137`).                                                              | Read in code.                                                                                     |
+| Severity | Defect                                                                                                                                                                                              | Evidence                                                                                          | Status                                                         |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| High     | Managed-binary installation fails when the temporary directory and the extension storage are on different filesystems. `src/binary.ts:328` renames from one to the other.                           | Reproduced: `EXDEV: cross-device link not permitted`. Not visible under WSL, which uses one disk. | Fixed: the download work directory is inside the storage       |
+| High     | In the Playground, YAML, CSV or TOML input fails unless the format is set by hand. The loaded file's extension is ignored and fimod falls back to JSON (`src/playgroundPanel.ts:507`).              | Reproduced: `expected ident at line 1 column 2`.                                                  | Fixed: format from the file extension, passed in non-live mode |
+| High     | A mold open in an editor tab is copied alone into a temporary directory before each run (`src/playgroundEngine.ts:16-29`, `src/playgroundWatch.ts:143-148`). Files next to it are no longer found.  | Reproduced with `git_changelog`: `Cannot resolve template path`. The same mold, closed, works.    | Fixed for saved molds; unsaved edits still use a copy          |
+| Medium   | Message levels are never recognised. The CLI writes `[INFO]`, `[WARN]`, `[ERROR]`; the pattern in `src/fimod.ts:67` only accepts lower case, and `[FAIL]` does not exist in the CLI.                | Reproduced: an info line is reported as the error.                                                | Fixed                                                          |
+| Medium   | Mold Detail never shows the arguments of a workspace mold (`src/moldDetail.ts:74-79`), nor the source of a GitHub registry mold.                                                                    | `fimod mold show` returns `"source_path": null` for `pick_fields`.                                | Arguments fixed; registry source needs a CLI field             |
+| Low      | `listMolds()` reads `source` where the CLI returns `registry` (`src/fimod.ts:319`). The Shape picker builds `@name` without a registry, so two molds with the same name give two identical entries. | Read in code.                                                                                     | Fixed: shared names become `@registry/name`                    |
+| Low      | "Save Output" proposes `playground-output.json-compact`: the format name is used as the file extension (`src/playgroundPanel.ts:747-749`).                                                          | Read in code.                                                                                     | Fixed                                                          |
+| Low      | After an outdated fimod on `PATH` is upgraded, the extension keeps rejecting it until the window is reloaded (`src/fimod.ts:115-137`).                                                              | Read in code.                                                                                     | Fixed: only a successful check is cached                       |
 
-The fake CLI used by the tests hides two of these. `tests/fixtures/bin/fake-fimod.mjs:99` returns `source`, and `src/test/integration/fimod.test.ts:33-46` asserts lower-case levels. The tests therefore validate the extension's assumptions and not the CLI's actual output.
+All fixes are in `fc03a19`. The fake CLI used by the tests hid two of these. `tests/fixtures/bin/fake-fimod.mjs:99` returns `source`, and `src/test/integration/fimod.test.ts:33-46` asserts lower-case levels. The tests therefore validate the extension's assumptions and not the CLI's actual output.
 
 ## Performance
 
-| Problem                                                                                                                                                             | Evidence                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Every call to the standard binary pays its start-up cost. The managed binary is the UPX-packed standard build (`src/binary.ts:296`).                                | Measured: 210 to 400 ms for `fimod --version`, against 4 to 8 ms for `fimod-fast`.                   |
-| The Shape picker appears only after the workspace mold scan and `fimod mold list` (`src/shape.ts:71`, `src/moldPicker.ts:548`).                                     | Read in code: two fimod launches on first use, with no indicator.                                    |
-| Two or three `fimod --version` calls run at every window start-up and share no cache.                                                                               | Read in code.                                                                                        |
-| Playground output is highlighted in one synchronous pass with no size limit (`src/playgroundView.ts:295-303`).                                                      | Measured in Node: 0.7 s for 1.2 MB, 3.3 s for 6.3 MB, 31 s for 25 MB. The panel is frozen meanwhile. |
-| Every edit sends the whole input text back to the panel (`src/playgroundPanel.ts:322-326`).                                                                         | Read in code: negligible for kilobytes, heavy for megabytes.                                         |
-| The stderr buffer of live mode grows for the whole session (`src/playgroundWatch.ts:173-181`).                                                                      | Read in code.                                                                                        |
-| Shape output is capped at 24 MB while input goes through stdin up to 20 MB (`src/fimod.ts:163`, `src/shape.ts:17`).                                                 | Read in code: a compact 15 MB JSON, re-indented, can exceed the cap.                                 |
-| Workspace Molds reads up to 500 `.py` files and rescans on every Python file change (`src/localMoldsTree.ts:207`). Molds beyond the first 500 files are not listed. | Read in code.                                                                                        |
+| Problem                                                                                                                                                                           | Evidence                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Every call to the standard binary pays its start-up cost. The managed binary is the UPX-packed standard build (`src/binary.ts:296`). _Fixed for the managed binary in `d545269`._ | Measured: 210 to 400 ms for `fimod --version`, against 4 to 8 ms for `fimod-fast`.                   |
+| The Shape picker appears only after the workspace mold scan and `fimod mold list` (`src/shape.ts:71`, `src/moldPicker.ts:548`).                                                   | Read in code: two fimod launches on first use, with no indicator.                                    |
+| Two or three `fimod --version` calls run at every window start-up and share no cache.                                                                                             | Read in code.                                                                                        |
+| Playground output is highlighted in one synchronous pass with no size limit (`src/playgroundView.ts:295-303`).                                                                    | Measured in Node: 0.7 s for 1.2 MB, 3.3 s for 6.3 MB, 31 s for 25 MB. The panel is frozen meanwhile. |
+| Every edit sends the whole input text back to the panel (`src/playgroundPanel.ts:322-326`).                                                                                       | Read in code: negligible for kilobytes, heavy for megabytes.                                         |
+| The stderr buffer of live mode grows for the whole session (`src/playgroundWatch.ts:173-181`).                                                                                    | Read in code.                                                                                        |
+| Shape output is capped at 24 MB while input goes through stdin up to 20 MB (`src/fimod.ts:163`, `src/shape.ts:17`).                                                               | Read in code: a compact 15 MB JSON, re-indented, can exceed the cap.                                 |
+| Workspace Molds reads up to 500 `.py` files and rescans on every Python file change (`src/localMoldsTree.ts:207`). Molds beyond the first 500 files are not listed.               | Read in code.                                                                                        |
 
 No race was found in the Playground runs or in live mode, and HTTP downloads are bounded in size and duration.
 
@@ -170,24 +213,32 @@ Several improvements need the CLI to move first, or already have what they need 
 
 - **Machine-readable test output.** `fimod mold test` only prints text. The CLI roadmap lists "machine-readable and/or JUnit output" under 0.11. A Test Explorer integration and a diff of expected against actual depend on it.
 - **Clean tracebacks.** CLI commit `b3aa1c2`, not yet released, makes tracebacks name the mold and the user's line. This is the prerequisite for diagnostics on mold lines. With 0.12.1, traces point at a generated `mold.py`.
-- **Argument metadata.** `fimod mold show --output-format json` already exposes `type`, `optional` and `default` for typed arguments, and `--path` works on a local file. The extension keeps only the name and description (`src/registry.ts:27`).
+- **Argument metadata.** `fimod mold show --output-format json` already exposes `type`, `optional` and `default` for typed arguments, and `--path` works on a local file. The extension kept only the name and description (`src/registry.ts:27`). _Mold Detail uses them since `fc03a19`; Shape does not yet._
+- **Registry mold source.** `fimod mold show` returns `"source_path": null` for a GitHub registry mold. Showing its source in Mold Detail needs the CLI to expose a source location.
 - **Stubs for built-ins.** None exist. They should come from the CLI so that the list has one owner.
-- **A faster binary.** Releases already ship `fimod-fast-<tag>-<triple>` archives without UPX. The binary inside is named `fimod-fast`.
+- **A faster binary.** Releases already ship `fimod-fast-<tag>-<triple>` archives without UPX. The binary inside is named `fimod-fast`. _Adopted in `d545269`._
 - **Version drift.** The extension requires 0.7.0 and, according to the August note, its real-binary tests ran on 0.8.0. The CLI is at 0.13.0, with a breaking 0.12. A contract test against the real binary (`mold list`, `mold show`, `registry list`, stderr prefixes) would catch this class of defect.
 
 ## Decisions for the maintainer
 
-- Whether the managed binary should become `fimod-fast`.
-- Whether to push the branch as is, and whether the security fixes should be released ahead of the rest.
+Decided:
+
+- The managed binary is `fimod-fast`, with no setting and no migration (`d545269`).
+- A saved mold runs from its real path; unsaved edits use a temporary copy (`fc03a19`).
+
+Still open:
+
+- Whether to push the branch as is, and whether the security fixes should be released ahead of the rest. Pushing `fix/review-findings` also publishes `13abaf2`.
+- Whether to align `@types/node` with the Node 18 runtime of VS Code 1.85.
 - Where the built-in stubs should be generated.
 - How to rank the writing workflow (save as mold, freeze as test) against the fixes below.
 
 ## Proposed order of work
 
-1. Push the branch and release the security fixes.
-2. Fix the three high-severity bugs and the message-level pattern.
-3. Make Shape reliable: argument prompts, the real cause in the error toast, a re-editable expression, a non-blocking apply action, history first, re-indentation of a selection.
-4. Reduce latency: `fimod-fast` for the managed binary, open the picker immediately, remember a refused download.
+1. Push the branch and release the security fixes. _Open._
+2. Fix the three high-severity bugs and the message-level pattern. _Done in `fc03a19`, with the five other bugs._
+3. Make Shape reliable: argument prompts, the real cause in the error toast, a re-editable expression, a non-blocking apply action, history first, re-indentation of a selection. _Only the error toast is done._
+4. Reduce latency: `fimod-fast` for the managed binary, open the picker immediately, remember a refused download. _Only `fimod-fast` is done._
 5. Add a contract test against the real binary.
 6. In the CLI, add machine-readable `mold test` output; then build Test Explorer and diagnostics on it.
 7. Build the writing workflow: save as mold, freeze as test.
@@ -195,7 +246,7 @@ Several improvements need the CLI to move first, or already have what they need 
 
 ## Limits of this review
 
-- The extension was never launched and the integration tests were not run. The items marked "To confirm" depend on that.
+- The extension was never launched by hand. The integration tests ran during the fixes, but the remaining items marked "To confirm" still need a manual check in the Extension Development Host.
 - Timings come from one WSL2 machine and vary with load.
 - The claim about Pylance and fimod built-ins is an inference from the ruff configuration.
 - Claymation was not reviewed.
