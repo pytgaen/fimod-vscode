@@ -13,7 +13,6 @@ export interface PickMoldOrExpressionOptions {
   includeInlineScript?: boolean;
   inlineScriptActive?: boolean;
   placeholder?: string;
-  showShapeOptions?: boolean;
   title?: string;
 }
 
@@ -86,7 +85,6 @@ export interface PickResult {
     | { type: "expression"; expr: string }
     | { type: "inlineScript" };
   preview: boolean;
-  chooseFormats: boolean;
   inputFormat?: string;
   outputFormat?: string;
 }
@@ -304,50 +302,11 @@ function optionItems(
   ];
 }
 
-const PREVIEW_ON: vscode.QuickInputButton = {
-  iconPath: new vscode.ThemeIcon("eye"),
-  tooltip: "Preview diff before applying (on)",
-};
-const PREVIEW_OFF: vscode.QuickInputButton = {
-  iconPath: new vscode.ThemeIcon("eye-closed"),
-  tooltip: "Preview diff before applying (off)",
-};
-const FORMATS_ON: vscode.QuickInputButton = {
-  iconPath: new vscode.ThemeIcon("notebook-open-as-text"),
-  tooltip: "Choose input/output formats (on)",
-};
-const FORMATS_OFF: vscode.QuickInputButton = {
-  iconPath: new vscode.ThemeIcon("symbol-file"),
-  tooltip: "Choose input/output formats (off — auto-detect)",
-};
-
+/** Transform source picker used by the Playground: a mold, an expression, or its inline script. */
 export async function pickMoldOrExpression(
   localMolds?: LocalMoldNode[],
-  detectedFormat?: string,
   options: PickMoldOrExpressionOptions = {},
-): Promise<PickResult | undefined> {
-  const config = vscode.workspace.getConfiguration("fimod.shape");
-  const showShapeOptions = options.showShapeOptions ?? true;
-  let previewEnabled = config.get<boolean>("preview", true);
-  let chooseFormatsEnabled = config.get<string>("formatDetection", "auto") === "manual";
-
-  function getButtons(): vscode.QuickInputButton[] {
-    if (!showShapeOptions) {
-      return [];
-    }
-    return [previewEnabled ? PREVIEW_ON : PREVIEW_OFF, chooseFormatsEnabled ? FORMATS_ON : FORMATS_OFF];
-  }
-
-  function getTitle(): string | undefined {
-    if (!showShapeOptions) {
-      return options.title;
-    }
-    const parts: string[] = [];
-    parts.push(previewEnabled ? "Preview on" : "Preview off");
-    parts.push(chooseFormatsEnabled ? "Formats custom" : `Formats auto (${detectedFormat ?? "?"})`);
-    return parts.join("  ·  ");
-  }
-
+): Promise<PickResult["choice"] | undefined> {
   const molds = await listMolds();
   const inlineItems = inlineScriptItems(options);
   const localItems = localMoldItems(localMolds);
@@ -361,18 +320,7 @@ export async function pickMoldOrExpression(
     qp.matchOnDetail = true;
     const defaultItems = [...inlineItems, ...historyItems(localMolds), ...localItems, ...registryItems];
     qp.items = defaultItems;
-    qp.buttons = getButtons();
-    qp.title = getTitle();
-
-    qp.onDidTriggerButton((button) => {
-      if (button === PREVIEW_ON || button === PREVIEW_OFF) {
-        previewEnabled = !previewEnabled;
-      } else if (button === FORMATS_ON || button === FORMATS_OFF) {
-        chooseFormatsEnabled = !chooseFormatsEnabled;
-      }
-      qp.buttons = getButtons();
-      qp.title = getTitle();
-    });
+    qp.title = options.title;
 
     qp.onDidChangeValue((value) => {
       const trimmed = value.trim();
@@ -414,7 +362,7 @@ export async function pickMoldOrExpression(
         rememberChoice(choice);
         resolved = true;
         qp.dispose();
-        resolve({ choice, preview: previewEnabled, chooseFormats: chooseFormatsEnabled });
+        resolve(choice);
       }
     });
 
@@ -584,7 +532,8 @@ async function pickShapeFormats(
   return { inputFormat: inputPick.label, outputFormat: outputPick.label };
 }
 
-export async function pickMoldOrExpressionNew(
+/** The Shape picker: a mold or an expression, with the Formats and Preview options. */
+export async function pickShapeChoice(
   localMolds?: MaybePromise<LocalMoldNode[] | undefined>,
   detectedFormat?: string,
   initialValue?: string,
@@ -625,60 +574,9 @@ export async function pickMoldOrExpressionNew(
       return {
         choice: item.choice,
         preview: previewEnabled,
-        chooseFormats: false,
         inputFormat: format.inputFormat,
         outputFormat: format.outputFormat,
       };
     }
   }
-}
-
-export async function pickMoldOrExpressionWizard(
-  localMolds?: MaybePromise<LocalMoldNode[] | undefined>,
-  detectedFormat?: string,
-): Promise<PickResult | undefined> {
-  const config = vscode.workspace.getConfiguration("fimod.shape");
-  const format = await pickShapeFormats(detectedFormat, {});
-  if (!format) return undefined;
-
-  const previewDefault = config.get<boolean>("preview", true);
-  const previewPick = await vscode.window.showQuickPick(
-    [
-      {
-        label: "$(eye) Preview: on",
-        description: "show diff before applying",
-        preview: true,
-        picked: previewDefault,
-      },
-      {
-        label: "$(eye-closed) Preview: off",
-        description: "apply directly",
-        preview: false,
-        picked: !previewDefault,
-      },
-    ],
-    {
-      title: "Fimod: Shape Wizard",
-      placeHolder: "Choose preview behavior",
-    },
-  );
-  if (!previewPick) return undefined;
-
-  const outcome = await pickChoiceFromItems({
-    title: `Fimod: Shape Wizard · Formats ${formatLabel(format, detectedFormat)}`,
-    placeholder: "Select a mold, or type a Python expression",
-    localMolds,
-    molds: listMolds(),
-  });
-  const item = outcome?.item;
-  if (!item?.choice) return undefined;
-
-  rememberChoice(item.choice);
-  return {
-    choice: item.choice,
-    preview: previewPick.preview,
-    chooseFormats: false,
-    inputFormat: format.inputFormat,
-    outputFormat: format.outputFormat,
-  };
 }

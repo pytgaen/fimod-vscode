@@ -22,7 +22,6 @@ suite("Shape document protection", () => {
       const pending = shape(undefined, {
         choice: { type: "expression", expr: "data" },
         preview: false,
-        chooseFormats: false,
       });
       try {
         const deadline = Date.now() + 5000;
@@ -50,7 +49,7 @@ suite("Shape document protection", () => {
     const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
     await vscode.window.showTextDocument(doc);
     try {
-      await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false, chooseFormats: false });
+      await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false });
       assert.strictEqual(doc.getText(), '{\n  "value": 1\n}');
     } finally {
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
@@ -178,7 +177,6 @@ suite("Shape mold arguments", () => {
       await shape(undefined, {
         choice: { type: "localMold", name: "threshold.py", path: moldPath },
         preview: false,
-        chooseFormats: false,
         moldArgs: ["threshold=5"],
       });
       assert.deepStrictEqual(argValues(doc), ["threshold=5"]);
@@ -191,7 +189,6 @@ suite("Shape mold arguments", () => {
       const pending = shape(undefined, {
         choice: { type: "localMold", name: "threshold.py", path: moldPath },
         preview: false,
-        chooseFormats: false,
       });
       let done = false;
       void pending.finally(() => (done = true));
@@ -228,7 +225,6 @@ suite("Shape preview decision", () => {
     const pending = vscode.commands.executeCommand("fimod.shape", undefined, {
       choice: { type: "expression", expr: "data" },
       preview: true,
-      chooseFormats: false,
     });
     const deadline = Date.now() + 5000;
     let tab = previewTab();
@@ -292,7 +288,7 @@ suite("Shape selection indentation", () => {
       editor.selection = new vscode.Selection(1, startCharacter, 3, 3);
       try {
         // The fake CLI re-serializes the JSON block from column 0, as fimod does.
-        await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false, chooseFormats: false });
+        await shape(undefined, { choice: { type: "expression", expr: "data" }, preview: false });
         assert.strictEqual(doc.getText(), content);
       } finally {
         await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");

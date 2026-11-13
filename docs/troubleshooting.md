@@ -90,13 +90,7 @@ Automatic detection uses the VS Code language id, extension, and content. It can
 
 Fixes:
 
-- use the format toggle in `Fimod: Shape`
-- set manual format detection:
-
-```json
-"fimod.shape.formatDetection": "manual"
-```
-
+- choose **Formats** at the bottom of the `Fimod: Shape` picker to set the input and output formats
 - use Playground format overrides for experiments
 
 ## 🧪 Mold Tests Use The Wrong Directory

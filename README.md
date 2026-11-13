@@ -125,16 +125,15 @@ code --install-extension fimod-vscode-X.Y.Z.vsix
 
 ## ⚙️ Extension Settings
 
-| Setting                       | Default                                      | Description                                                                                                                                               |
-| ----------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fimod.binaryPath`            | `""`                                         | Path to the fimod binary. If empty, searches `PATH`.                                                                                                      |
-| `fimod.shape.preview`         | `true`                                       | Show diff preview before applying transformations.                                                                                                        |
-| `fimod.shape.debug`           | `false`                                      | Pass `--debug` to `fimod shape` transformations.                                                                                                          |
-| `fimod.shape.formatDetection` | `"auto"`                                     | Format detection mode: `auto` or `manual`.                                                                                                                |
-| `fimod.shape.historySize`     | `3`                                          | Number of recent choices shown at the top of the quick pick (0–10).                                                                                       |
-| `fimod.registry.autoRefresh`  | `true`                                       | Automatically refresh registry tree on activation.                                                                                                        |
-| `fimod.mold.scanPaths`        | `[]`                                         | Additional directories to scan for workspace molds.                                                                                                       |
-| `fimod.mold.testsDirPattern`  | `${workspaceFolder}/tests-molds/${moldName}` | Pattern for the directory used by `fimod mold test`. Placeholders: `${workspaceFolder}`, `${moldDir}`, `${moldName}`. Per-mold overrides take precedence. |
+| Setting                      | Default                                      | Description                                                                                                                                               |
+| ---------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fimod.binaryPath`           | `""`                                         | Path to the fimod binary. If empty, searches `PATH`.                                                                                                      |
+| `fimod.shape.preview`        | `true`                                       | Show diff preview before applying transformations.                                                                                                        |
+| `fimod.shape.debug`          | `false`                                      | Pass `--debug` to `fimod shape` transformations.                                                                                                          |
+| `fimod.shape.historySize`    | `3`                                          | Number of recent choices shown at the top of the quick pick (0–10).                                                                                       |
+| `fimod.registry.autoRefresh` | `true`                                       | Automatically refresh registry tree on activation.                                                                                                        |
+| `fimod.mold.scanPaths`       | `[]`                                         | Additional directories to scan for workspace molds.                                                                                                       |
+| `fimod.mold.testsDirPattern` | `${workspaceFolder}/tests-molds/${moldName}` | Pattern for the directory used by `fimod mold test`. Placeholders: `${workspaceFolder}`, `${moldDir}`, `${moldName}`. Per-mold overrides take precedence. |
 
 ## 🧾 Supported Formats
 

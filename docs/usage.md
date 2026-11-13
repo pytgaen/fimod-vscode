@@ -95,7 +95,6 @@ The extension passes `--debug` to the `fimod shape` subcommand. This is useful w
   "fimod.binaryPath": "",
   "fimod.shape.preview": true,
   "fimod.shape.debug": false,
-  "fimod.shape.formatDetection": "auto",
   "fimod.shape.historySize": 3
 }
 ```
@@ -103,7 +102,6 @@ The extension passes `--debug` to the `fimod shape` subcommand. This is useful w
 - `fimod.binaryPath`: path to a manually installed `fimod` binary. Leave empty to use `PATH` or the managed binary.
 - `fimod.shape.preview`: show a diff before applying transformations.
 - `fimod.shape.debug`: pass `--debug` to `fimod shape`.
-- `fimod.shape.formatDetection`: use `"auto"` or `"manual"`.
 - `fimod.shape.historySize`: number of recent choices shown in the picker.
 
 ## 🛠️ Advanced Limits

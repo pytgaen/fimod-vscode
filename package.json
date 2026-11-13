@@ -78,16 +78,6 @@
         "category": "Fimod"
       },
       {
-        "command": "fimod.shapeNew",
-        "title": "Shape New",
-        "category": "Fimod"
-      },
-      {
-        "command": "fimod.shapeWizard",
-        "title": "Shape Wizard",
-        "category": "Fimod"
-      },
-      {
         "command": "fimod.shapeApply",
         "title": "Apply Transform",
         "category": "Fimod",
@@ -217,14 +207,6 @@
     ],
     "menus": {
       "commandPalette": [
-        {
-          "command": "fimod.shapeNew",
-          "when": "false"
-        },
-        {
-          "command": "fimod.shapeWizard",
-          "when": "false"
-        },
         {
           "command": "fimod.shapeApply",
           "when": "fimod.shapePreviewActive"
@@ -429,15 +411,6 @@
             "minimum": 0,
             "maximum": 10,
             "description": "Number of recent molds/expressions shown at the top of the quick pick."
-          },
-          "fimod.shape.formatDetection": {
-            "type": "string",
-            "default": "auto",
-            "enum": [
-              "auto",
-              "manual"
-            ],
-            "description": "Format detection mode. 'auto' detects from file language/content, 'manual' prompts for input/output formats."
           }
         }
       },

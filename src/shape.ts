@@ -3,13 +3,8 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { formatFimodErrorMessage, getOutputChannel, logStderr, runFimod, type FimodResult } from "./fimod.js";
-import { detectFormat, pickOutputFormatOrCustom } from "./format.js";
-import {
-  pickMoldOrExpression,
-  pickMoldOrExpressionNew,
-  pickMoldOrExpressionWizard,
-  type PickResult,
-} from "./moldPicker.js";
+import { detectFormat } from "./formatDetect.js";
+import { pickShapeChoice, type PickResult } from "./moldPicker.js";
 import { buildShapeArgs } from "./fimodArgs.js";
 import { promptMoldArgs } from "./moldArgsPrompt.js";
 import { dedentSelection, reindentOutput } from "./indent.js";
@@ -100,10 +95,8 @@ export function setLocalMoldsTree(provider: LocalMoldsTreeProvider): void {
 export interface ShapeOptions {
   choice?: PickResult["choice"];
   preview?: boolean;
-  chooseFormats?: boolean;
   inputFormat?: string;
   outputFormat?: string;
-  picker?: "default" | "new" | "wizard";
   /** Text to prefill in the picker, for example an expression to fix after a failure. */
   initialValue?: string;
   /** `name=value` pairs for `--arg`; when set, the declared arguments are not prompted. */
@@ -112,10 +105,6 @@ export interface ShapeOptions {
 
 function defaultPreview(): boolean {
   return vscode.workspace.getConfiguration("fimod.shape").get<boolean>("preview", true);
-}
-
-function defaultChooseFormats(): boolean {
-  return vscode.workspace.getConfiguration("fimod.shape").get<string>("formatDetection", "auto") === "manual";
 }
 
 /**
@@ -170,32 +159,16 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     ? {
         choice: options.choice,
         preview: options.preview ?? defaultPreview(),
-        chooseFormats: options.chooseFormats ?? defaultChooseFormats(),
         inputFormat: options.inputFormat,
         outputFormat: options.outputFormat,
       }
-    : options?.picker === "new"
-      ? await pickMoldOrExpressionNew(localMolds, detected, options.initialValue)
-      : options?.picker === "wizard"
-        ? await pickMoldOrExpressionWizard(localMolds, detected)
-        : await pickMoldOrExpression(await localMolds, detected);
+    : await pickShapeChoice(localMolds, detected, options?.initialValue);
   if (!pick) {
     return;
   }
 
-  let inputFormat = pick.inputFormat ?? detected;
-  let outputFormat = pick.outputFormat ?? detected;
-
-  if (pick.chooseFormats) {
-    const formatChoice = await pickOutputFormatOrCustom(detected);
-    if (!formatChoice) {
-      return;
-    }
-    if (formatChoice.inputFormat) {
-      inputFormat = formatChoice.inputFormat;
-    }
-    outputFormat = formatChoice.outputFormat;
-  }
+  const inputFormat = pick.inputFormat ?? detected;
+  const outputFormat = pick.outputFormat ?? detected;
 
   const moldArgs = options?.moldArgs ?? (await promptMoldArgs(pick.choice));
   if (moldArgs === undefined) {

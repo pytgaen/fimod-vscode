@@ -678,16 +678,14 @@ async function setInlineScript(value: string): Promise<void> {
 }
 
 async function pickMold(): Promise<void> {
-  const pick = await pickMoldOrExpression(await getWorkspaceMolds(), undefined, {
+  const c = await pickMoldOrExpression(await getWorkspaceMolds(), {
     includeInlineScript: true,
     inlineScriptActive: state.inlineMode,
     placeholder: "Select a transform source, or type a Python expression",
-    showShapeOptions: false,
     title: "Fimod Playground",
   });
-  if (!pick) return;
+  if (!c) return;
 
-  const c = pick.choice;
   if (c.type === "inlineScript") {
     state.inlineMode = true;
     disposeMoldSourceTracking();

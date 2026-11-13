@@ -35,16 +35,10 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
   ctx.subscriptions.push(
     vscode.workspace.registerTextDocumentContentProvider("fimod-preview", previewProvider),
     vscode.commands.registerCommand("fimod.shape", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
-      shape(fileUri, { ...options, picker: "new" }),
-    ),
-    vscode.commands.registerCommand("fimod.shapeNew", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
-      shape(fileUri, { ...options, picker: "new" }),
+      shape(fileUri, options),
     ),
     vscode.commands.registerCommand("fimod.shapeApply", () => resolveShapePreview(true)),
     vscode.commands.registerCommand("fimod.shapeDiscard", () => resolveShapePreview(false)),
-    vscode.commands.registerCommand("fimod.shapeWizard", (fileUri?: vscode.Uri, options?: ShapeOptions) =>
-      shape(fileUri, { ...options, picker: "wizard" }),
-    ),
     vscode.commands.registerCommand("fimod.downloadBinary", async () => {
       try {
         await downloadBinary(ctx);
