@@ -97,6 +97,8 @@ function writeShapeOutput(input) {
       if (finished) return;
       finished = true;
       if (completedPath) writeFileSync(completedPath, "completed\n");
+      // Messages a mold would write with msg_* (stderr), as fimod does on success.
+      if (process.env.FAKE_FIMOD_STDERR) process.stderr.write(process.env.FAKE_FIMOD_STDERR + "\n");
       // Exit only once stdout is flushed: exiting right after write() truncates
       // outputs larger than the pipe buffer.
       process.stdout.write(output, () => process.exit(0));

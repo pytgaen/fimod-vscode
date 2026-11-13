@@ -74,6 +74,17 @@ suite("runPlayground", () => {
     }
   });
 
+  test("a successful run returns the messages the mold wrote on stderr", async () => {
+    process.env.FAKE_FIMOD_STDERR = "[INFO] loading\n[WARN] careful";
+    try {
+      const result = await runPlayground({ input: '{"x":1}', inputFormat: "json", expression: "data" });
+      assert.strictEqual(result.kind, "ok");
+      assert.deepStrictEqual(result.kind === "ok" ? result.messages : [], ["[INFO] loading", "[WARN] careful"]);
+    } finally {
+      delete process.env.FAKE_FIMOD_STDERR;
+    }
+  });
+
   test("invalid input: non-JSON returns error result", async () => {
     const result = await runPlayground({
       input: "not valid json",

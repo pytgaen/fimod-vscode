@@ -44,6 +44,8 @@ export interface PlaygroundRenderedSnapshot {
   output: string;
   highlighted: boolean;
   notice: string;
+  /** Mold messages shown under the output, one per line. */
+  messages: string[];
   /** Field state after a simulated key press. */
   field?: { value: string; selectionStart: number; selectionEnd: number };
 }
@@ -608,6 +610,7 @@ async function runOnce(generation: number): Promise<void> {
       output: result.output,
       format: effectiveOutputFormat,
       elapsed,
+      messages: result.messages,
     });
   }
   await clearPendingChangeIfCurrent(changeGeneration);
@@ -645,7 +648,7 @@ async function runLive(generation: number): Promise<void> {
         await currentPanel.webview.postMessage({ type: "running" });
       }
     },
-    onResult: async (output, elapsed) => {
+    onResult: async (output, elapsed, messages) => {
       if (!currentPanel || !isCurrentExecution(generation)) return;
       state.lastOutput = { text: output, format: effectiveOutputFormat };
       await currentPanel.webview.postMessage({
@@ -653,6 +656,7 @@ async function runLive(generation: number): Promise<void> {
         output,
         format: effectiveOutputFormat,
         elapsed,
+        messages: messages ?? [],
       });
       await clearPendingChangeIfCurrent(runGeneration);
     },

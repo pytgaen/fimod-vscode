@@ -28,6 +28,7 @@ const moldPath = valueAfter("-m");
 const outputPath = valueAfter("-o");
 let run = 0;
 let last = "";
+process.stderr.write("[watch] watching " + inputPath + "\\n");
 function read(file) {
   if (!file) return "";
   try {
@@ -42,6 +43,7 @@ function emitIfChanged() {
   last = payload;
   fs.writeFileSync(outputPath, payload);
   run += 1;
+  process.stderr.write("[INFO] message " + run + "\\n");
   process.stderr.write("[watch] run #" + run + " ok (" + run + "ms)\\n");
 }
 setTimeout(emitIfChanged, 25);
@@ -198,6 +200,32 @@ suite("PlaygroundWatchRunner", () => {
       assert.strictEqual(second.input, '{"name":"Grace"}');
       assert.ok(second.mold.includes('return data["name"]'), second.mold);
       assert.strictEqual(firstResults.length, firstResultCount, "The latest update leaked to obsolete callbacks");
+    } finally {
+      await runner.stop();
+    }
+  });
+
+  test("passes the messages of each run, without watch status lines", async () => {
+    const runner = new PlaygroundWatchRunner();
+    const messages: string[][] = [];
+    const errors: string[] = [];
+    try {
+      await runner.startOrUpdate(
+        { inputFormat: "json", outputFormat: "json", expression: "data" },
+        { input: '{"name":"Ada"}', inlineScript: { content: "data" } },
+        {
+          onRunning: () => {},
+          onResult: (_output, _elapsed, runMessages) => {
+            messages.push(runMessages ?? []);
+          },
+          onError: (message) => {
+            errors.push(message);
+          },
+        },
+      );
+      await waitForCondition(() => messages.length > 0 || errors.length > 0, "No watch result");
+      assert.deepStrictEqual(errors, []);
+      assert.deepStrictEqual(messages[0], ["[INFO] message 1"]);
     } finally {
       await runner.stop();
     }

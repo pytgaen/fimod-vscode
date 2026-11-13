@@ -109,4 +109,23 @@ suite("Playground output view", () => {
       3_000,
     );
   });
+
+  test("messages from a successful run are listed under the output", async () => {
+    process.env.FAKE_FIMOD_STDERR = "[INFO] loading 3 rows\n[WARN] 1 row skipped";
+    try {
+      await runNonLive('{"value": 1}');
+      await waitFor(() => (testing.playground.getRendered()?.messages.length ?? 0) > 0, "No messages rendered");
+      assert.deepStrictEqual(testing.playground.getRendered()!.messages, [
+        "[INFO] loading 3 rows",
+        "[WARN] 1 row skipped",
+      ]);
+    } finally {
+      delete process.env.FAKE_FIMOD_STDERR;
+    }
+
+    await testing.playground.setInput('{"value": 2}');
+    await testing.playground.run();
+    await waitFor(() => testing.playground.getRendered()?.output.includes('"value": 2') ?? false, "No second output");
+    assert.deepStrictEqual(testing.playground.getRendered()!.messages, [], "A run without messages hides the list");
+  });
 });

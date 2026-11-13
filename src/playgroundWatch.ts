@@ -16,7 +16,8 @@ export type { PlaygroundWatchFiles } from "./playgroundWatchPlan.js";
 
 export interface PlaygroundWatchCallbacks {
   onRunning(): void | Promise<void>;
-  onResult(output: string, elapsed?: number): void | Promise<void>;
+  /** `messages` are the stderr lines the mold wrote during this run (`msg_*`, debug output). */
+  onResult(output: string, elapsed?: number, messages?: string[]): void | Promise<void>;
   onError(message: string, elapsed?: number): void | Promise<void>;
 }
 
@@ -39,6 +40,7 @@ export class PlaygroundWatchRunner {
   private requestKey: string | undefined;
   private generation = 0;
   private pendingFailure: PendingFailure | undefined;
+  private runMessages: string[] = [];
   private failureTimer: NodeJS.Timeout | undefined;
   private writeQueue = Promise.resolve();
   private lifecycleQueue = Promise.resolve();
@@ -99,6 +101,7 @@ export class PlaygroundWatchRunner {
   private async stopActive(): Promise<void> {
     this.generation++;
     this.clearPendingFailure();
+    this.runMessages = [];
     this.requestKey = undefined;
     this.inputPath = undefined;
     this.moldPath = undefined;
@@ -241,15 +244,19 @@ export class PlaygroundWatchRunner {
   private handleStderrLine(line: string, generation: number): void {
     getOutputChannel().appendLine(line);
 
+    // fimod writes a run's messages before its "[watch] run #N ok|failed" line.
     const ok = line.match(/^\[watch]\s+run #\d+ ok \((\d+)ms\)/);
     if (ok) {
       this.clearPendingFailure();
-      void this.emitResult(generation, Number.parseInt(ok[1], 10));
+      const messages = this.runMessages;
+      this.runMessages = [];
+      void this.emitResult(generation, Number.parseInt(ok[1], 10), messages);
       return;
     }
 
     const failed = line.match(/^\[watch]\s+run #\d+ failed \((\d+)ms\)/);
     if (failed) {
+      this.runMessages = [];
       this.pendingFailure = {
         generation,
         elapsed: Number.parseInt(failed[1], 10),
@@ -262,17 +269,22 @@ export class PlaygroundWatchRunner {
     if (this.pendingFailure?.generation === generation) {
       this.pendingFailure.lines.push(line);
       this.scheduleFailure();
+      return;
+    }
+
+    if (this.generation === generation && !line.startsWith("[watch]")) {
+      this.runMessages.push(line);
     }
   }
 
-  private async emitResult(generation: number, elapsed: number): Promise<void> {
+  private async emitResult(generation: number, elapsed: number, messages: string[]): Promise<void> {
     if (this.generation !== generation || !this.outputPath) return;
     const callbacks = this.callbacks;
     if (!callbacks) return;
     try {
       const output = await fs.readFile(this.outputPath, "utf-8");
       if (this.generation === generation && this.callbacks === callbacks) {
-        await callbacks.onResult(output, elapsed);
+        await callbacks.onResult(output, elapsed, messages);
       }
     } catch (e) {
       if (this.generation === generation && this.callbacks === callbacks) {

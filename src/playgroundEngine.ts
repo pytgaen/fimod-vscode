@@ -10,7 +10,7 @@ export interface PlaygroundRunRequest extends ShapeArgsInput {
 }
 
 export type PlaygroundRunResult =
-  | { kind: "ok"; output: string; exitCode: 0 }
+  | { kind: "ok"; output: string; exitCode: 0; messages: string[] }
   | { kind: "error"; errorText: string; errorSummary: string; errorDetails: string; exitCode: number };
 
 export async function runPlayground(
@@ -37,5 +37,7 @@ async function executePlayground(req: PlaygroundRunRequest): Promise<PlaygroundR
     const errorText = errorDetails === errorSummary ? errorSummary : `${errorSummary}\n\n${errorDetails}`;
     return { kind: "error", errorText, errorSummary, errorDetails, exitCode: result.exitCode };
   }
-  return { kind: "ok", output: result.stdout, exitCode: 0 };
+  // On success, stderr only carries what the mold reported (msg_*, debug output).
+  const messages = result.stderr.split(/\r?\n/).filter((line) => line.trim());
+  return { kind: "ok", output: result.stdout, exitCode: 0, messages };
 }

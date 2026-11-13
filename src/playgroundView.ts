@@ -242,6 +242,21 @@ export function buildPlaygroundHtml(
       border-bottom: 1px solid var(--vscode-widget-border);
     }
     .output-notice.hidden { display: none; }
+    details.messages {
+      padding: 4px 12px;
+      font-size: 0.85em;
+      border-bottom: 1px solid var(--vscode-widget-border);
+    }
+    details.messages.hidden { display: none; }
+    details.messages summary { cursor: pointer; color: var(--vscode-descriptionForeground); }
+    details.messages pre {
+      margin: 4px 0 0;
+      max-height: 160px;
+      overflow: auto;
+      font-family: var(--vscode-editor-font-family);
+      font-size: var(--vscode-editor-font-size);
+      white-space: pre-wrap;
+    }
     .error-details.hidden { display: none; }
     .status {
       padding: 4px 12px;
@@ -303,6 +318,7 @@ export function buildPlaygroundHtml(
           <pre class="error-details hidden" id="errorDetails"></pre>
         </div>
         <div class="output-notice hidden" id="outputNotice" role="status"></div>
+        <details class="messages hidden" id="messages"><summary id="messagesSummary">Messages</summary><pre id="messagesText"></pre></details>
         <pre class="code placeholder" id="output">No output yet.</pre>
       </div>
     </div>
@@ -325,9 +341,18 @@ export function buildPlaygroundHtml(
           output: $('output').textContent,
           highlighted: Boolean($('output').querySelector('code')),
           notice: notice.classList.contains('hidden') ? '' : notice.textContent,
+          messages: $('messages').classList.contains('hidden') ? [] : $('messagesText').textContent.split('\\n'),
           field,
         },
       });
+    }
+
+    // Messages the mold wrote on stderr during a successful run (msg_*, debug output).
+    function showMessages(lines) {
+      const list = Array.isArray(lines) ? lines : [];
+      $('messages').classList.toggle('hidden', list.length === 0);
+      $('messagesSummary').textContent = 'Messages (' + list.length + ')';
+      $('messagesText').textContent = list.join('\\n');
     }
 
     function formatSize(chars) {
@@ -518,6 +543,7 @@ export function buildPlaygroundHtml(
           $('run').classList.remove('pulse');
           $('errorBanner').classList.add('hidden');
           $('output').classList.remove('stale');
+          showMessages(msg.messages);
           highlight($('output'), msg.output, msg.format);
           setOutputActionsEnabled(true);
           $('status').classList.remove('running');
@@ -526,6 +552,8 @@ export function buildPlaygroundHtml(
         }
         case 'error': {
           $('run').classList.remove('pulse');
+          // The error banner already shows stderr in full.
+          showMessages([]);
           showTransformError(msg);
           if (msg.lastOutput) {
             highlight($('output'), msg.lastOutput.text, msg.lastOutput.format);
