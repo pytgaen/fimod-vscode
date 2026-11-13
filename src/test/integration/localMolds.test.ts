@@ -178,6 +178,88 @@ suite("LocalMoldsTreeProvider", () => {
     }
   });
 
+  test("a changed file is read again alone, not the whole workspace", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "fimod-local-molds-incremental-"));
+    const mold = "def transform(data):\n    return data\n";
+    await Promise.all([
+      fs.writeFile(path.join(tmp, "alpha.py"), mold),
+      fs.writeFile(path.join(tmp, "beta.py"), mold),
+      fs.writeFile(path.join(tmp, "helper.py"), "def helper():\n    return 1\n"),
+    ]);
+    const config = vscode.workspace.getConfiguration("fimod.mold");
+    const previous = config.get<string[]>("scanPaths", []);
+    await config.update("scanPaths", [tmp], vscode.ConfigurationTarget.Workspace);
+    const reads: string[] = [];
+    const counting = new LocalMoldsTreeProvider({
+      readFile: async (uri) => {
+        reads.push(uri.fsPath);
+        return vscode.workspace.fs.readFile(uri);
+      },
+    });
+    try {
+      const alpha = vscode.Uri.file(path.join(tmp, "alpha.py"));
+      const first = await counting.getChildren();
+      assert.ok(first.some((node) => node.uri.fsPath === alpha.fsPath));
+      assert.ok(reads.length >= 3, `The first scan should read every Python file, read ${reads.length}`);
+
+      // alpha.py stops being a mold: only that file is read again.
+      await fs.writeFile(alpha.fsPath, "def helper():\n    return 2\n");
+      reads.length = 0;
+      counting.fileChanged(alpha, false);
+      const second = await counting.getChildren();
+      assert.deepStrictEqual(reads, [alpha.fsPath]);
+      assert.ok(!second.some((node) => node.uri.fsPath === alpha.fsPath), "alpha.py is no longer a mold");
+      assert.ok(second.some((node) => node.uri.fsPath === path.join(tmp, "beta.py")));
+
+      // A new file lists the files again but still reads only the new one.
+      const gamma = vscode.Uri.file(path.join(tmp, "gamma.py"));
+      await fs.writeFile(gamma.fsPath, mold);
+      reads.length = 0;
+      counting.fileChanged(gamma, true);
+      const third = await counting.getChildren();
+      assert.deepStrictEqual(reads, [gamma.fsPath]);
+      assert.ok(third.some((node) => node.uri.fsPath === gamma.fsPath));
+
+      reads.length = 0;
+      counting.refresh();
+      await counting.getChildren();
+      assert.ok(reads.length >= 4, "Refresh should read every file again");
+    } finally {
+      await config.update("scanPaths", previous, vscode.ConfigurationTarget.Workspace);
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("a folder with more molds than the view shows says so", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "fimod-local-molds-limit-"));
+    await Promise.all(
+      Array.from({ length: 501 }, (_, index) =>
+        fs.writeFile(
+          path.join(tmp, `mold-${String(index).padStart(3, "0")}.py`),
+          "def transform(data):\n    return data\n",
+        ),
+      ),
+    );
+    const config = vscode.workspace.getConfiguration("fimod.mold");
+    const previous = config.get<string[]>("scanPaths", []);
+    await config.update("scanPaths", [tmp], vscode.ConfigurationTarget.Workspace);
+    const limited = new LocalMoldsTreeProvider();
+    const messages: (string | undefined)[] = [];
+    limited.onDidChangeLimitMessage((message) => messages.push(message));
+    try {
+      const nodes = await limited.getChildren();
+      assert.strictEqual(nodes.length, 500);
+      assert.match(limited.limitMessage ?? "", /^Showing the first 500 of 50\d molds\.$/);
+      assert.deepStrictEqual(messages, [limited.limitMessage]);
+    } finally {
+      await config.update("scanPaths", previous, vscode.ConfigurationTarget.Workspace);
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+    limited.refresh();
+    await limited.getChildren();
+    assert.strictEqual(limited.limitMessage, undefined, "The message goes away once under the limit");
+  });
+
   test("createLocalMoldsTree watches external roots and rebuilds after workspace-folder changes", async () => {
     const config = vscode.workspace.getConfiguration("fimod.mold");
     const previous = config.get<string[]>("scanPaths", []);

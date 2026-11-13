@@ -45,6 +45,8 @@ Configure extra scan paths with:
 ]
 ```
 
+The view lists up to 500 molds and searches the first 5,000 Python files of each scanned folder. When a limit is reached, a message at the top of the view says so. Editing a Python file only re-reads that file; use Refresh to rescan everything.
+
 ### Actions In The Mold File
 
 A Python file that looks like a mold (a `def transform(` function or a `# fimod:` directive) shows actions above `def transform`:
