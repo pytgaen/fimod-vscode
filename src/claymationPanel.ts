@@ -25,6 +25,8 @@ import { readUtf8FileBounded } from "./claymationPreview.js";
 
 interface ClaymationRuntimeState {
   uri: vscode.Uri;
+  /** Definition text the spec was parsed from, to skip reloads that change nothing. */
+  sourceText: string;
   spec: ClaymationSpec;
   values: ClayValueMap;
   commandVarOptions: Record<string, string[]>;
@@ -89,7 +91,9 @@ let currentPanel: vscode.WebviewPanel | undefined;
 let runtime: ClaymationRuntimeState | undefined;
 let definitionValid = false;
 let clayWatcher: vscode.FileSystemWatcher | undefined;
-let dataWatchers: vscode.FileSystemWatcher[] = [];
+/** Watchers of the files a definition reads, by path, for the definition `dataWatchersUri`. */
+let dataWatchers = new Map<string, vscode.FileSystemWatcher>();
+let dataWatchersUri: string | undefined;
 let runTimer: NodeJS.Timeout | undefined;
 let activeRunController: AbortController | undefined;
 let nextLoadBlocker: ClaymationLoadBlocker | undefined;
@@ -259,6 +263,7 @@ async function loadClaymation(
   }
   return {
     uri,
+    sourceText: text,
     spec,
     values,
     commandVarOptions: Object.create(null) as Record<string, string[]>,
@@ -324,9 +329,13 @@ async function reloadClaymation(): Promise<void> {
   if (!runtime || pendingOpenRequestGeneration !== undefined) return;
   const uri = runtime.uri;
   const previousState = runtime;
+  // A save without changes, or a late event for the write that preceded opening,
+  // must not restart the panel: that would discard the run in progress.
+  const text = await readFile(uri.fsPath, "utf-8").catch(() => undefined);
+  if (runtime !== previousState || pendingOpenRequestGeneration !== undefined) return;
+  if (definitionValid && text !== undefined && text === previousState.sourceText) return;
   const generation = invalidateRuns();
   definitionValid = false;
-  disposeDataWatchers();
   try {
     const nextState = await loadClaymation(uri, previousState);
     if (pendingOpenRequestGeneration !== undefined || !runGate.isCurrent(generation)) return;
@@ -382,6 +391,7 @@ function createRun(generation: number): ClaymationRun | undefined {
     abortController,
     state: {
       uri: runtime.uri,
+      sourceText: runtime.sourceText,
       spec: runtime.spec,
       values: cloneValues(runtime.values),
       commandVarOptions: cloneCommandOptions(runtime.commandVarOptions),
@@ -412,6 +422,8 @@ async function runClaymation(generation: number, forceCommand: boolean): Promise
   const run = createRun(generation);
   if (!run) return;
   try {
+    // Watch before reading, so a change made during or right after the run is seen.
+    syncDataWatchers(run.state);
     postStatusForRun(run, "running");
     await refreshAllCommandVariables(run);
     if (!isCurrentRun(run)) return;
@@ -812,8 +824,9 @@ function disposeClayWatcher(): void {
 }
 
 function disposeDataWatchers(): void {
-  for (const watcher of dataWatchers) watcher.dispose();
-  dataWatchers = [];
+  for (const watcher of dataWatchers.values()) watcher.dispose();
+  dataWatchers = new Map();
+  dataWatchersUri = undefined;
 }
 
 function createSingleFileWatcher(fsPath: string): vscode.FileSystemWatcher {
@@ -842,20 +855,35 @@ function syncClayWatcher(uri: vscode.Uri): void {
   });
 }
 
+/**
+ * Watch the files a definition reads, keeping the watchers whose path is unchanged.
+ *
+ * A new file watcher takes a moment to become active, and a change in that window
+ * is lost. Recreating every watcher after each run left such a window right when
+ * the run reported idle, so only added paths get a new watcher.
+ */
 function syncDataWatchers(state: ClaymationRuntimeState | undefined = runtime): void {
   if (!state) return;
-  disposeDataWatchers();
   const watchedState = state.uri.toString();
+  if (dataWatchersUri !== watchedState) disposeDataWatchers();
+  dataWatchersUri = watchedState;
   const scheduleIfCurrent = () => {
     if (runtime?.uri.toString() === watchedState) scheduleRun(100);
   };
-  const paths = collectWatchedPaths(state);
+  const paths = new Set(collectWatchedPaths(state));
+  for (const [fsPath, watcher] of dataWatchers) {
+    if (!paths.has(fsPath)) {
+      watcher.dispose();
+      dataWatchers.delete(fsPath);
+    }
+  }
   for (const fsPath of paths) {
+    if (dataWatchers.has(fsPath)) continue;
     const watcher = createSingleFileWatcher(fsPath);
     watcher.onDidChange(scheduleIfCurrent);
     watcher.onDidCreate(scheduleIfCurrent);
     watcher.onDidDelete(scheduleIfCurrent);
-    dataWatchers.push(watcher);
+    dataWatchers.set(fsPath, watcher);
   }
 }
 
