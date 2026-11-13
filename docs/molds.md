@@ -44,6 +44,21 @@ Configure extra scan paths with:
 ]
 ```
 
+### Actions In The Mold File
+
+A Python file that looks like a mold (a `def transform(` function or a `# fimod:` directive) shows actions above `def transform`:
+
+```python
+Open in Playground · Run Tests
+def transform(data, args, **_):
+```
+
+**Run Tests** appears only when the mold's tests directory exists (see [Mold Tests](#mold-tests)). Hide both actions with:
+
+```json
+"fimod.mold.codeLens": false
+```
+
 ## 📖 Mold Detail View
 
 The Mold Detail view gives one page for understanding a mold:

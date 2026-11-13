@@ -15,6 +15,7 @@ import { initMoldArgMemory } from "./moldArgsPrompt.js";
 import { createRegistryTree } from "./registryTree.js";
 import { createLocalMoldsTree } from "./localMoldsTree.js";
 import { registerCommands } from "./commands.js";
+import { createMoldCodeLensProvider } from "./moldCodeLens.js";
 import { createClaymationTestingApi, disposeClaymation, type ClaymationTestingApi } from "./claymationPanel.js";
 import { createMoldDetailTestingApi, type MoldDetailTestingApi } from "./moldDetail.js";
 import { createPlaygroundTestingApi, type PlaygroundTestingApi } from "./playgroundPanel.js";
@@ -64,6 +65,11 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
   const localMoldsTree = createLocalMoldsTree(ctx);
   setLocalMoldsTree(localMoldsTree);
   registerCommands(ctx, registryTree, localMoldsTree);
+  const moldCodeLens = createMoldCodeLensProvider(ctx);
+  ctx.subscriptions.push(
+    moldCodeLens,
+    vscode.languages.registerCodeLensProvider({ language: "python", scheme: "file" }, moldCodeLens),
+  );
 
   // Ensure binary is available, then init status bar
   void ensureBinary(ctx)

@@ -449,6 +449,11 @@
             "type": "string",
             "default": "${workspaceFolder}/tests-molds/${moldName}",
             "description": "Pattern for the tests directory used by 'fimod mold test'. Placeholders: ${workspaceFolder}, ${moldDir}, ${moldName}. Per-mold overrides (set via the Workspace Molds context menu) take precedence."
+          },
+          "fimod.mold.codeLens": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show \"Open in Playground\" and \"Run Tests\" above `def transform` in mold files."
           }
         }
       },

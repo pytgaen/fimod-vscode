@@ -134,6 +134,7 @@ code --install-extension fimod-vscode-X.Y.Z.vsix
 | `fimod.registry.autoRefresh` | `true`                                       | Automatically refresh registry tree on activation.                                                                                                        |
 | `fimod.mold.scanPaths`       | `[]`                                         | Additional directories to scan for workspace molds.                                                                                                       |
 | `fimod.mold.testsDirPattern` | `${workspaceFolder}/tests-molds/${moldName}` | Pattern for the directory used by `fimod mold test`. Placeholders: `${workspaceFolder}`, `${moldDir}`, `${moldName}`. Per-mold overrides take precedence. |
+| `fimod.mold.codeLens`        | `true`                                       | Show "Open in Playground" and "Run Tests" above `def transform` in mold files.                                                                            |
 
 ## 🧾 Supported Formats
 

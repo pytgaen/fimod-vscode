@@ -13,7 +13,7 @@ import { expandMoldTestsDirPattern, qualifyRegistryMoldRef } from "./util.js";
 
 const TESTS_DIR_OVERRIDES_KEY = "fimod.mold.testsDirOverrides";
 
-function dirExists(p: string): boolean {
+export function dirExists(p: string): boolean {
   try {
     return fs.statSync(p).isDirectory();
   } catch {
@@ -32,7 +32,7 @@ async function setTestsDirOverride(ctx: vscode.ExtensionContext, moldFsPath: str
   await ctx.workspaceState.update(TESTS_DIR_OVERRIDES_KEY, overrides);
 }
 
-function resolveTestsDir(ctx: vscode.ExtensionContext, moldUri: vscode.Uri): string {
+export function resolveTestsDir(ctx: vscode.ExtensionContext, moldUri: vscode.Uri): string {
   const override = getTestsDirOverride(ctx, moldUri.fsPath);
   const pattern =
     override ??
