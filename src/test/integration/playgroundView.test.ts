@@ -52,4 +52,21 @@ suite("Playground output view", () => {
     assert.strictEqual(rendered.highlighted, true);
     assert.strictEqual(rendered.notice, "");
   });
+
+  test("Open in Editor shows the output in an editor with the matching language", async () => {
+    await runNonLive('{"value": 1}');
+    await waitFor(() => testing.playground.getSnapshot().lastOutput !== undefined, "No output");
+    const output = testing.playground.getSnapshot().lastOutput!.text;
+
+    await testing.playground.openOutputInEditor();
+    const editor = vscode.window.activeTextEditor;
+    try {
+      assert.ok(editor, "An editor should be active");
+      assert.strictEqual(editor.document.isUntitled, true);
+      assert.strictEqual(editor.document.getText(), output);
+      assert.strictEqual(editor.document.languageId, "json");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
+  });
 });

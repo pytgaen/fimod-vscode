@@ -7,7 +7,7 @@ import { buildPlaygroundHtml } from "./playgroundView.js";
 import { runPlayground, type PlaygroundRunRequest } from "./playgroundEngine.js";
 import { PlaygroundWatchRunner, type PlaygroundWatchFiles } from "./playgroundWatch.js";
 import type { ShapeArgsInput } from "./fimodArgs.js";
-import { detectFormat, fileExtensionForFormat } from "./formatDetect.js";
+import { detectFormat, fileExtensionForFormat, languageForFormat } from "./formatDetect.js";
 import { stderrCause } from "./stderr.js";
 import { invalidateMoldCache } from "./fimod.js";
 import { invalidateRegistryCache } from "./registry.js";
@@ -49,6 +49,7 @@ export interface PlaygroundRenderedSnapshot {
 export interface PlaygroundTestingApi {
   getSnapshot(): PlaygroundTestingSnapshot;
   getRendered(): PlaygroundRenderedSnapshot | undefined;
+  openOutputInEditor(): Promise<void>;
   open(args: OpenPlaygroundArgs): Promise<void>;
   setLive(value: boolean): Promise<void>;
   setInput(value: string): Promise<void>;
@@ -122,6 +123,7 @@ export function createPlaygroundTestingApi(): PlaygroundTestingApi {
   playgroundTestingEnabled = true;
   return {
     getRendered: () => (lastRendered ? { ...lastRendered } : undefined),
+    openOutputInEditor: () => handleMessage({ type: "openOutput" }),
     getSnapshot: () => ({
       hasPanel: currentPanel !== undefined,
       active: currentPanel?.active ?? false,
@@ -195,7 +197,12 @@ export async function openPlayground(args: OpenPlaygroundArgs): Promise<void> {
       "fimod.playground",
       "Playground",
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: args.preserveFocus ?? true },
-      { enableScripts: true, localResourceRoots: [vscode.Uri.file(path.join(__dirname))] },
+      {
+        enableScripts: true,
+        // Ctrl+F searches the input and output panes.
+        enableFindWidget: true,
+        localResourceRoots: [vscode.Uri.file(path.join(__dirname))],
+      },
     );
 
     const hljsUri = currentPanel.webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, "hljs.js")));
@@ -764,6 +771,15 @@ async function clearInput(): Promise<void> {
   await applyInputChange();
 }
 
+/** Open the last output in an untitled editor, for search, folding and selection. */
+async function openOutputInEditor(): Promise<void> {
+  const output = state.lastOutput ? { ...state.lastOutput } : undefined;
+  if (!output) return;
+  const language = languageForFormat(output.format, await vscode.languages.getLanguages());
+  const doc = await vscode.workspace.openTextDocument({ content: output.text, language });
+  await vscode.window.showTextDocument(doc, { viewColumn: currentPanel?.viewColumn, preview: false });
+}
+
 async function copyOutput(): Promise<void> {
   if (!state.lastOutput) return;
   await vscode.env.clipboard.writeText(state.lastOutput.text);
@@ -784,7 +800,18 @@ async function saveOutput(): Promise<void> {
 }
 
 type InboundMessage =
-  | { type: "pickMold" | "pickInput" | "pasteInput" | "clearInput" | "copyOutput" | "saveOutput" | "run" | "refresh" }
+  | {
+      type:
+        | "pickMold"
+        | "pickInput"
+        | "pasteInput"
+        | "clearInput"
+        | "openOutput"
+        | "copyOutput"
+        | "saveOutput"
+        | "run"
+        | "refresh";
+    }
   | { type: "editInput" | "setInputFormat" | "setOutputFormat" | "setArgs" | "setInlineScript"; value: string }
   | { type: "toggleLive" | "toggleDebug"; value: boolean }
   | { type: "testRendered"; rendered: PlaygroundRenderedSnapshot };
@@ -818,6 +845,9 @@ async function handleMessage(msg: InboundMessage): Promise<void> {
       }
       if (currentPanel) currentPanel.title = buildTitle();
       await noteContentChanged("input");
+      break;
+    case "openOutput":
+      await openOutputInEditor();
       break;
     case "copyOutput":
       await copyOutput();

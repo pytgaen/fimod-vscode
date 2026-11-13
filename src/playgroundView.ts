@@ -291,6 +291,7 @@ export function buildPlaygroundHtml(
       <div class="pane-header">
         <span>Output</span>
         <span class="spacer"></span>
+        <button id="openOutput" title="Open in editor (search, fold, select)" disabled><i class="codicon codicon-go-to-file"></i></button>
         <button id="copyOutput" title="Copy to clipboard" disabled><i class="codicon codicon-copy"></i></button>
         <button id="saveOutput" title="Save to file…" disabled><i class="codicon codicon-save"></i></button>
       </div>
@@ -354,6 +355,7 @@ export function buildPlaygroundHtml(
     $('pasteInput').addEventListener('click', () => vscode.postMessage({ type: 'pasteInput' }));
     $('loadInput').addEventListener('click', () => vscode.postMessage({ type: 'pickInput' }));
     $('clearInput').addEventListener('click', () => vscode.postMessage({ type: 'clearInput' }));
+    $('openOutput').addEventListener('click', () => vscode.postMessage({ type: 'openOutput' }));
     $('copyOutput').addEventListener('click', () => vscode.postMessage({ type: 'copyOutput' }));
     $('saveOutput').addEventListener('click', () => vscode.postMessage({ type: 'saveOutput' }));
     $('inputFormat').addEventListener('change', (e) => vscode.postMessage({ type: 'setInputFormat', value: e.target.value }));
@@ -385,6 +387,7 @@ export function buildPlaygroundHtml(
     });
 
     function setOutputActionsEnabled(enabled) {
+      $('openOutput').disabled = !enabled;
       $('copyOutput').disabled = !enabled;
       $('saveOutput').disabled = !enabled;
     }

@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { detectFormat, fileExtensionForFormat, formatFromPath } from "../../formatDetect.js";
+import { detectFormat, fileExtensionForFormat, formatFromPath, languageForFormat } from "../../formatDetect.js";
 
 suite("formatFromPath", () => {
   test("maps known extensions case-insensitively", () => {
@@ -57,5 +57,22 @@ suite("fileExtensionForFormat", () => {
     assert.strictEqual(fileExtensionForFormat("raw"), "txt");
     assert.strictEqual(fileExtensionForFormat(undefined), "txt");
     assert.strictEqual(fileExtensionForFormat("unknown"), "txt");
+  });
+});
+
+suite("languageForFormat", () => {
+  const installed = ["json", "jsonl", "yaml", "plaintext"];
+
+  test("picks the installed language for each output format", () => {
+    assert.strictEqual(languageForFormat("json-compact", installed), "json");
+    assert.strictEqual(languageForFormat("ndjson", installed), "jsonl");
+    assert.strictEqual(languageForFormat("yaml", installed), "yaml");
+  });
+
+  test("falls back when a language is not installed", () => {
+    assert.strictEqual(languageForFormat("ndjson", ["json"]), "json");
+    assert.strictEqual(languageForFormat("toml", installed), "plaintext");
+    assert.strictEqual(languageForFormat("lines", installed), "plaintext");
+    assert.strictEqual(languageForFormat(undefined, installed), "plaintext");
   });
 });

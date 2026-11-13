@@ -32,6 +32,24 @@ const FORMAT_EXTENSION_MAP: Record<string, string> = {
   raw: "txt",
 };
 
+const FORMAT_LANGUAGE_CANDIDATES: Record<string, string[]> = {
+  json: ["json"],
+  "json-compact": ["json"],
+  ndjson: ["jsonl", "json"],
+  yaml: ["yaml"],
+  toml: ["toml"],
+  csv: ["csv"],
+};
+
+/**
+ * VS Code language id for showing output in a fimod format, among the languages
+ * installed. Falls back to plain text when no matching language is available.
+ */
+export function languageForFormat(format: string | undefined, available: readonly string[]): string {
+  const candidates = (format && FORMAT_LANGUAGE_CANDIDATES[format]) || [];
+  return candidates.find((language) => available.includes(language)) ?? "plaintext";
+}
+
 /** Map a file path to a fimod format from its extension. */
 export function formatFromPath(fsPath: string | undefined): string | undefined {
   if (!fsPath) return undefined;
