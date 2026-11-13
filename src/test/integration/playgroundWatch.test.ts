@@ -38,6 +38,10 @@ function read(file) {
   }
 }
 function emitIfChanged() {
+  if (read(inputPath).includes("__die")) {
+    for (let line = 1; line <= 120; line++) process.stderr.write("[ERROR] line " + line + "\\n");
+    process.exit(1);
+  }
   const payload = JSON.stringify({ pid: process.pid, input: read(inputPath), mold: read(moldPath) });
   if (payload === last) return;
   last = payload;
@@ -226,6 +230,31 @@ suite("PlaygroundWatchRunner", () => {
       await waitForCondition(() => messages.length > 0 || errors.length > 0, "No watch result");
       assert.deepStrictEqual(errors, []);
       assert.deepStrictEqual(messages[0], ["[INFO] message 1"]);
+    } finally {
+      await runner.stop();
+    }
+  });
+
+  test("a stopped watch reports only its last stderr lines", async () => {
+    const runner = new PlaygroundWatchRunner();
+    const errors: string[] = [];
+    try {
+      await runner.startOrUpdate(
+        { inputFormat: "json", outputFormat: "json", expression: "data" },
+        { input: '{"__die": true}', inlineScript: { content: "data" } },
+        {
+          onRunning: () => {},
+          onResult: () => {},
+          onError: (message) => {
+            errors.push(message);
+          },
+        },
+      );
+      await waitForCondition(() => errors.some((error) => error.startsWith("Fimod watch stopped")), "No stop error");
+      const stopped = errors.find((error) => error.startsWith("Fimod watch stopped"))!;
+      assert.ok(stopped.includes("[ERROR] line 120"), stopped);
+      assert.ok(stopped.includes("[ERROR] line 71\n"), stopped);
+      assert.ok(!stopped.includes("[ERROR] line 70\n"), "Lines older than the last 50 were kept");
     } finally {
       await runner.stop();
     }

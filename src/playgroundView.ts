@@ -512,10 +512,11 @@ export function buildPlaygroundHtml(
             const label = msg.inputSourceLabel ?? 'scratchpad';
             $('inputSource').textContent = msg.inputIsEdited ? label + ' (edited)' : label;
           }
-          if (document.activeElement !== $('input')) {
+          // A field the user just edited is left out of the message (it would be a copy of itself).
+          if ('inputText' in msg && document.activeElement !== $('input')) {
             $('input').value = msg.inputText ?? '';
           }
-          const empty = !msg.inputText;
+          const empty = msg.inputEmpty;
           $('pasteInput').classList.toggle('pulse', empty);
           $('loadInput').classList.toggle('pulse', empty);
           $('inputFormat').value = msg.inputFormatOverride ?? '';
@@ -528,7 +529,7 @@ export function buildPlaygroundHtml(
             $('status').classList.remove('running');
             $('status').textContent = changedStatusText(msg.pendingChange);
           }
-          if (document.activeElement !== $('inlineScript')) {
+          if ('inlineScript' in msg && document.activeElement !== $('inlineScript')) {
             $('inlineScript').value = msg.inlineScript ?? '';
           }
           $('inlineScript').classList.toggle('active-source', Boolean(msg.inlineMode));

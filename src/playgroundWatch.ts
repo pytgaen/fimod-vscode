@@ -14,6 +14,9 @@ import {
 
 export type { PlaygroundWatchFiles } from "./playgroundWatchPlan.js";
 
+/** stderr lines kept to explain a watch process that stopped. */
+const STOPPED_DETAIL_LINES = 50;
+
 export interface PlaygroundWatchCallbacks {
   onRunning(): void | Promise<void>;
   /** `messages` are the stderr lines the mold wrote during this run (`msg_*`, debug output). */
@@ -173,6 +176,8 @@ export class PlaygroundWatchRunner {
     this.proc = proc;
 
     let stderrTail = "";
+    // Only used to explain why the process stopped: the last lines are enough,
+    // and keeping all of them would grow for the whole live session.
     const stderrLines: string[] = [];
 
     proc.stderr.on("data", (chunk: Buffer) => {
@@ -182,6 +187,7 @@ export class PlaygroundWatchRunner {
       for (const line of lines) {
         if (line) {
           stderrLines.push(line);
+          if (stderrLines.length > STOPPED_DETAIL_LINES) stderrLines.shift();
           this.handleStderrLine(line, generation);
         }
       }

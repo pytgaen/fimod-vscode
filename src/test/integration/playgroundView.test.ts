@@ -53,6 +53,34 @@ suite("Playground output view", () => {
     assert.strictEqual(rendered.notice, "");
   });
 
+  test("typed input is not posted back to the webview it came from", async () => {
+    await testing.playground.open({
+      moldRef: { kind: "expression", cliArg: "data", displayName: "Inline expression" },
+      preserveFocus: false,
+    });
+    await testing.playground.setLive(false);
+    await testing.playground.setInput('{"value": 1}');
+    const typed = testing.playground.getSnapshot().lastStateFields ?? [];
+    assert.ok(!typed.includes("inputText"), `inputText was echoed: ${typed.join(", ")}`);
+    assert.ok(typed.includes("inputEmpty"));
+
+    // A change made by the extension still sends the text.
+    await testing.playground.setLive(true);
+    assert.ok(testing.playground.getSnapshot().lastStateFields?.includes("inputText"));
+
+    // Nor does the end of the run that follows an edit (it only clears the "changed" flag).
+    await testing.playground.setLive(false);
+    await testing.playground.setInput('{"value": 2}');
+    await testing.playground.run();
+    await waitFor(
+      () => testing.playground.getSnapshot().lastOutput?.text.includes('"value": 2') ?? false,
+      "The run did not finish",
+    );
+    await waitFor(() => testing.playground.getSnapshot().pendingChange === undefined, "The change stayed pending");
+    const afterRun = testing.playground.getSnapshot().lastStateFields ?? [];
+    assert.ok(!afterRun.includes("inputText"), `inputText was sent after the run: ${afterRun.join(", ")}`);
+  });
+
   test("Open in Editor shows the output in an editor with the matching language", async () => {
     await runNonLive('{"value": 1}');
     await waitFor(() => testing.playground.getSnapshot().lastOutput !== undefined, "No output");

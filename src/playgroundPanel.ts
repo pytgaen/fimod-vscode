@@ -34,6 +34,8 @@ export interface PlaygroundTestingSnapshot {
   live: boolean;
   pendingChange?: PendingChangeKind;
   executionGeneration: number;
+  /** Fields of the last `state` message posted to the webview. */
+  lastStateFields?: string[];
   title?: string;
   mold?: PlaygroundMoldRef;
   lastOutput?: { text: string; format?: string };
@@ -118,6 +120,7 @@ const watchRunner = new PlaygroundWatchRunner();
 let localMoldsTreeProvider: LocalMoldsTreeProvider | undefined;
 let playgroundTestingEnabled = false;
 let lastRendered: PlaygroundRenderedSnapshot | undefined;
+let lastStateFields: string[] | undefined;
 
 const DEBOUNCE_MS = 200;
 
@@ -159,6 +162,7 @@ export function createPlaygroundTestingApi(): PlaygroundTestingApi {
       live: state.live,
       pendingChange: state.pendingChange,
       executionGeneration,
+      lastStateFields,
       title: currentPanel?.title,
       mold: state.mold ? { ...state.mold } : undefined,
       lastOutput: state.lastOutput ? { ...state.lastOutput } : undefined,
@@ -354,30 +358,39 @@ async function postMissingRunStatus(): Promise<boolean> {
   return true;
 }
 
-async function postState(): Promise<void> {
+/**
+ * Text fields left out of a `state` message: ones the webview just sent, or ones
+ * that did not change. Posting them would copy the whole text (possibly megabytes) for nothing.
+ */
+type EchoedField = "inputText" | "inlineScript";
+
+async function postState(...omitted: EchoedField[]): Promise<void> {
   if (!currentPanel) return;
-  await currentPanel.webview.postMessage({
+  const message = {
     type: "state",
     mold: state.mold ? { displayName: state.mold.displayName, kind: state.mold.kind } : undefined,
-    inputText: state.inputText,
+    ...(omitted.includes("inputText") ? {} : { inputText: state.inputText }),
+    inputEmpty: !state.inputText,
     inputSourceLabel: state.inputSourceLabel,
     inputIsEdited: state.inputIsEdited,
     inlineMode: state.inlineMode,
-    inlineScript: state.inlineScript,
+    ...(omitted.includes("inlineScript") ? {} : { inlineScript: state.inlineScript }),
     inputFormatOverride: state.inputFormatOverride,
     outputFormatOverride: state.outputFormatOverride,
     moldArgs: state.moldArgs,
     live: state.live,
     debug: state.debug,
     pendingChange: state.pendingChange,
-  });
+  };
+  if (playgroundTestingEnabled) lastStateFields = Object.keys(message);
+  await currentPanel.webview.postMessage(message);
 }
 
-async function noteContentChanged(kind: PendingChangeKind): Promise<void> {
+async function noteContentChanged(kind: PendingChangeKind, echoed?: EchoedField): Promise<void> {
   state.changeGeneration++;
   state.pendingChange = kind;
   if (state.live) invalidateExecution();
-  await postState();
+  await postState(...(echoed ? [echoed] : []));
 
   if (state.live) {
     scheduleRun(DEBOUNCE_MS);
@@ -398,7 +411,7 @@ function changeStatusText(kind: PendingChangeKind): string {
 async function clearPendingChangeIfCurrent(generation: number): Promise<void> {
   if (state.changeGeneration !== generation || !state.pendingChange) return;
   state.pendingChange = undefined;
-  await postState();
+  await postState("inputText", "inlineScript");
 }
 
 async function linkInputFile(uri: vscode.Uri, openToken = openGeneration): Promise<boolean> {
@@ -725,11 +738,11 @@ async function setInlineScript(value: string): Promise<void> {
   } else if (wasInlineSource || state.inlineMode) {
     state.mold = undefined;
   } else {
-    await postState();
+    await postState("inlineScript");
     return;
   }
   if (currentPanel) currentPanel.title = buildTitle();
-  await noteContentChanged("script");
+  await noteContentChanged("script", "inlineScript");
 }
 
 async function pickMold(): Promise<void> {
@@ -874,7 +887,7 @@ async function handleMessage(msg: InboundMessage): Promise<void> {
         state.inputIsEdited = false;
       }
       if (currentPanel) currentPanel.title = buildTitle();
-      await noteContentChanged("input");
+      await noteContentChanged("input", "inputText");
       break;
     case "openOutput":
       await openOutputInEditor();
