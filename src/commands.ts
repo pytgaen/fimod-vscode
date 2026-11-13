@@ -150,7 +150,7 @@ export function registerCommands(
         `Name: ${node.source.name}`,
         `Kind: ${node.source.kind}`,
         `Location: ${node.source.location}`,
-        `Priority: ${node.source.priority}`,
+        `Priority: ${node.source.priority ?? "not set"}`,
       ];
       vscode.window.showInformationMessage(lines.join(" · "));
     }),

@@ -257,3 +257,19 @@ suite("minimum version guard", () => {
     assert.strictEqual(accepted.exitCode, 0, accepted.stderr);
   });
 });
+
+suite("registry source priority", () => {
+  test("sorts by priority and keeps sources without one last, in their order", async () => {
+    const { sortSourcesByPriority } = await import("../../registry.js");
+    const sources = [
+      { name: "unset-1", kind: "local", location: "/a" },
+      { name: "p99", kind: "github", location: "/b", priority: 99 },
+      { name: "unset-2", kind: "local", location: "/c" },
+      { name: "p10", kind: "github", location: "/d", priority: 10 },
+    ];
+    assert.deepStrictEqual(
+      sortSourcesByPriority(sources).map((source) => source.name),
+      ["p10", "p99", "unset-1", "unset-2"],
+    );
+  });
+});

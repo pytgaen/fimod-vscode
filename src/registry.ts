@@ -8,7 +8,8 @@ export interface RegistrySource {
   name: string;
   kind: string;
   location: string;
-  priority: number;
+  /** Absent until a priority is set with `fimod registry set-priority`. */
+  priority?: number;
 }
 
 export interface RegistryMold {
@@ -51,6 +52,13 @@ export function invalidateRegistryCache(): void {
 
 // --- Registry sources ---
 
+/** Sort sources by priority (lowest first); sources without one keep their order, last. */
+export function sortSourcesByPriority(sources: RegistrySource[]): RegistrySource[] {
+  const rank = (source: RegistrySource) =>
+    typeof source.priority === "number" ? source.priority : Number.POSITIVE_INFINITY;
+  return sources.sort((a, b) => rank(a) - rank(b) || 0);
+}
+
 export async function listSources(): Promise<RegistrySource[]> {
   const cached = sourcesCache.get();
   if (cached) {
@@ -63,7 +71,7 @@ export async function listSources(): Promise<RegistrySource[]> {
   }
 
   const data = safeJsonParse<RegistrySource[]>(result.stdout, []);
-  data.sort((a, b) => a.priority - b.priority);
+  sortSourcesByPriority(data);
   sourcesCache.set(data);
   return data;
 }

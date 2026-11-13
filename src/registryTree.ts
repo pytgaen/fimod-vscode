@@ -80,7 +80,7 @@ function sourceTooltip(source: RegistrySource): vscode.MarkdownString {
   md.appendMarkdown("\n\n**Kind:** ");
   md.appendText(source.kind);
   md.appendMarkdown("\n\n**Priority:** ");
-  md.appendText(String(source.priority));
+  md.appendText(source.priority != null ? String(source.priority) : "not set");
   md.appendMarkdown("\n\n**Location:** ");
   md.appendText(source.location);
   return md;
