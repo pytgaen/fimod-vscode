@@ -103,9 +103,18 @@ export async function showMold(name: string, registry?: string): Promise<MoldDet
  * fall back to what they can read from the file.
  */
 export async function showMoldFile(fsPath: string): Promise<MoldDetail | undefined> {
-  const result = await runFimodQuiet(["mold", "show", "--path", fsPath, "--output-format", "json"]);
+  return await readMoldMetadata(["--path", fsPath], fsPath);
+}
+
+/** Metadata of a registry mold reference such as `@name` or `@registry/name`, without error toasts. */
+export async function showMoldRef(ref: string): Promise<MoldDetail | undefined> {
+  return await readMoldMetadata([ref], ref);
+}
+
+async function readMoldMetadata(target: string[], label: string): Promise<MoldDetail | undefined> {
+  const result = await runFimodQuiet(["mold", "show", ...target, "--output-format", "json"]);
   if (result.exitCode !== 0) {
-    getOutputChannel().appendLine(`Could not read mold metadata for ${fsPath}: ${extractErrorSummary(result)}`);
+    getOutputChannel().appendLine(`Could not read mold metadata for ${label}: ${extractErrorSummary(result)}`);
     return undefined;
   }
   return parseMoldDetail(result.stdout);

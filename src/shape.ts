@@ -11,6 +11,7 @@ import {
   type PickResult,
 } from "./moldPicker.js";
 import { buildShapeArgs } from "./fimodArgs.js";
+import { promptMoldArgs } from "./moldArgsPrompt.js";
 import { fimodShapeDebugEnabled } from "./settings.js";
 import type { LocalMoldsTreeProvider } from "./localMoldsTree.js";
 
@@ -38,6 +39,8 @@ export interface ShapeOptions {
   picker?: "default" | "new" | "wizard";
   /** Text to prefill in the picker, for example an expression to fix after a failure. */
   initialValue?: string;
+  /** `name=value` pairs for `--arg`; when set, the declared arguments are not prompted. */
+  moldArgs?: string[];
 }
 
 function defaultPreview(): boolean {
@@ -127,10 +130,16 @@ export async function shape(fileUri?: vscode.Uri, options?: ShapeOptions): Promi
     outputFormat = formatChoice.outputFormat;
   }
 
+  const moldArgs = options?.moldArgs ?? (await promptMoldArgs(pick.choice));
+  if (moldArgs === undefined) {
+    return;
+  }
+
   const args = buildShapeArgs({
     debug: fimodShapeDebugEnabled(),
     inputFormat,
     outputFormat,
+    moldArgs,
     expression: pick.choice.type === "expression" ? pick.choice.expr : undefined,
     mold:
       pick.choice.type === "localMold" ? pick.choice.path : pick.choice.type === "mold" ? pick.choice.name : undefined,

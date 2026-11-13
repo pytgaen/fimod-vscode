@@ -5,6 +5,7 @@ import { ensureBinary, downloadBinary, checkForUpdates } from "./binary.js";
 import { shape, previewProvider, setLocalMoldsTree } from "./shape.js";
 import type { ShapeOptions } from "./shape.js";
 import { initHistory, rememberChoice, type PickResult } from "./moldPicker.js";
+import { initMoldArgMemory } from "./moldArgsPrompt.js";
 import { createRegistryTree } from "./registryTree.js";
 import { createLocalMoldsTree } from "./localMoldsTree.js";
 import { registerCommands } from "./commands.js";
@@ -28,6 +29,7 @@ export function activate(ctx: vscode.ExtensionContext): FimodExtensionApi {
   setExtensionContext(ctx);
   initOutputChannel(ctx);
   initHistory(ctx.globalState);
+  initMoldArgMemory(ctx.globalState);
 
   // Phase 1 — Shape
   ctx.subscriptions.push(

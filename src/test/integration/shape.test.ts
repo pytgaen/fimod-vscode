@@ -2,7 +2,7 @@ import * as assert from "node:assert";
 import * as vscode from "vscode";
 import * as os from "node:os";
 import * as path from "node:path";
-import { mkdtemp, access, rm } from "node:fs/promises";
+import { mkdtemp, access, rm, writeFile } from "node:fs/promises";
 import { shape } from "../../shape.js";
 import type { FimodExtensionApi } from "../../extension.js";
 
@@ -131,5 +131,81 @@ suite("Shape expression editing", () => {
     } finally {
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     }
+  });
+});
+
+suite("Shape mold arguments", () => {
+  suiteSetup(async () => {
+    await vscode.extensions.getExtension("pytgaen.fimod-vscode")!.activate();
+    await vscode.workspace
+      .getConfiguration("fimod.shape")
+      .update("preview", false, vscode.ConfigurationTarget.Workspace);
+  });
+
+  suiteTeardown(async () => {
+    delete process.env.FAKE_FIMOD_ECHO_ARGS;
+    await vscode.workspace
+      .getConfiguration("fimod.shape")
+      .update("preview", undefined, vscode.ConfigurationTarget.Workspace);
+  });
+
+  async function withMold(
+    directives: string,
+    run: (moldPath: string, doc: vscode.TextDocument) => Promise<void>,
+  ): Promise<void> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "fimod-shape-args-"));
+    const moldPath = path.join(dir, "threshold.py");
+    await writeFile(moldPath, `${directives}def transform(data, args, **_):\n    return data\n`);
+    process.env.FAKE_FIMOD_ECHO_ARGS = "1";
+    const doc = await vscode.workspace.openTextDocument({ content: '{"value":1}', language: "json" });
+    await vscode.window.showTextDocument(doc);
+    try {
+      await run(moldPath, doc);
+    } finally {
+      delete process.env.FAKE_FIMOD_ECHO_ARGS;
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  const argValues = (doc: vscode.TextDocument): string[] => {
+    const args = (JSON.parse(doc.getText()) as { args: string[] }).args;
+    return args.filter((_, index) => args[index - 1] === "--arg");
+  };
+
+  test("passes explicit arguments to fimod as --arg", async () => {
+    await withMold('# fimod: arg=threshold:int "Minimum score"\n', async (moldPath, doc) => {
+      await shape(undefined, {
+        choice: { type: "localMold", name: "threshold.py", path: moldPath },
+        preview: false,
+        chooseFormats: false,
+        moldArgs: ["threshold=5"],
+      });
+      assert.deepStrictEqual(argValues(doc), ["threshold=5"]);
+    });
+  });
+
+  test("prompts for each declared argument and skips the ones left empty", async () => {
+    const directives = '# fimod: arg=label:str? "Free text"\n# fimod: arg=note "Untyped"\n';
+    await withMold(directives, async (moldPath, doc) => {
+      const pending = shape(undefined, {
+        choice: { type: "localMold", name: "threshold.py", path: moldPath },
+        preview: false,
+        chooseFormats: false,
+      });
+      let done = false;
+      void pending.finally(() => (done = true));
+      let accepts = 0;
+      while (!done && accepts < 20) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (!done) {
+          await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+          accepts++;
+        }
+      }
+      await pending;
+      assert.ok(accepts >= 2, `Expected two argument prompts, Shape finished after ${accepts} accept(s)`);
+      assert.deepStrictEqual(argValues(doc), []);
+    });
   });
 });
