@@ -57,6 +57,7 @@ Work done on branch `fix/review-findings`, created from `13abaf2`. Nothing has b
 | `12471f8` to `8da264c` | Contract suite against a real fimod, and the two mismatches it found                                  |
 | `c6295e2` to `a8409e1` | Save to New File, Ctrl+Alt+M shortcut, mold CodeLens                                                  |
 | `5890daf`, `dab92f3`   | Claymation: no-op reloads skipped, watchers kept; flaky test stabilised                               |
+| `e67a72e` to `ce600e0` | Finishing touches: registry forms, Build Catalog fix, Playground, Shape and scan performance          |
 
 ### Dependencies (`a05f197`)
 
@@ -142,6 +143,28 @@ The preview-budget test failed about half the time, before this work as well. Tr
 
 - **Claymation** (`5890daf`): a definition saved without changes no longer reloads the panel and cancels the run in progress. Data-file watchers are kept while their path is unchanged and are set up when a run starts, instead of being recreated after each run with a moment where changes were lost.
 - **Test** (`dab92f3`): it waits for the run the panel settles on. It then passed 10 times out of 10, and the Claymation suite 3 times out of 3.
+
+### Finishing touches (`e67a72e` to `ce600e0`)
+
+- **Registries** (`e67a72e`):
+  - **Build Catalog** never worked with a real fimod. It passed `--path`, which `build-catalog` rejects with exit 2; the fake CLI had no `registry` commands, so no test saw it. It now passes `--registry <name>`, is offered on local sources only (fimod refuses remote ones), and from the Command Palette lists the local sources plus any folder.
+  - **Add Source** starts with a choice between a local folder, with a folder picker, and a GitHub, GitLab or `https://` URL. The name is suggested from the folder or repository. The prompts survive a focus change, and names with spaces, `/` or `@`, or already taken, are refused.
+  - **Set Priority** is prefilled with the current value.
+  - The fake CLI now mirrors `registry list`, `add`, `set-priority` and `build-catalog`, with fimod's argument rules. The contract suite checks `build-catalog` against the real binary.
+- **Playground** (`c6003b2`):
+  - The edited text is no longer posted back to the webview. It was sent after every edit and again at the end of each run.
+  - Live mode keeps only the last 50 stderr lines.
+- **Shape** (`49f248e`): the result is always written with `-o` to a private temporary directory, so the 24 MB stdout cap no longer applies.
+  - Side effect, checked against fimod 0.12.1: a mold's `print()` output used to land in the document, since fimod writes it to stdout. It now goes to the Output channel.
+- **Workspace Molds** (`ce600e0`):
+  - Results are cached per file. A change re-reads one file; a creation or deletion lists files again but reads only the new one.
+  - Up to 5,000 Python files per folder are searched and 500 molds shown. A message at the top of the view says when a limit is reached.
+
+Still open:
+
+- The scan passes its own exclude list to `findFiles`, which disables `files.exclude`. `fimod.mold.scanPaths` only adds folders, so a user cannot narrow the workspace scan.
+- Claymation reads fimod's result from stdout too, with the same 24 MB cap. It was not changed.
+- The new forms and the view message were checked only by automated tests, not by hand.
 
 ## Claymation
 
@@ -233,9 +256,9 @@ What works: the last valid output stays visible after an error, empty states pul
 
 ### Registries and tests
 
-- **Add Source** is two bare input boxes that close as soon as the window loses focus, for example to copy a URL, and it offers no folder picker for a local path (`src/commands.ts:95-106`).
-- **Set Priority** is not prefilled with the current value, and **Show Source Details** is a toast.
-- **Build Catalog** is offered on GitHub sources, where it cannot work: the menu condition does not look at the source kind.
+- **Add Source** is two bare input boxes that close as soon as the window loses focus, for example to copy a URL, and it offers no folder picker for a local path (`src/commands.ts:95-106`). _Fixed in `e67a72e`._
+- **Set Priority** is not prefilled with the current value, and **Show Source Details** is a toast. _Priority prefilled since `e67a72e`; the details are still a toast._
+- **Build Catalog** is offered on GitHub sources, where it cannot work: the menu condition does not look at the source kind. _Fixed in `e67a72e`, which also found that it failed on every source: fimod rejects `--path`._
 - **A mold's tests directory** override is stored in workspace state under an absolute path (`src/commands.ts:24-33`). It is invisible and cannot be shared with a team.
 
 ## Bugs
@@ -255,16 +278,16 @@ All fixes are in `fc03a19`. The fake CLI used by the tests hid two of these. `te
 
 ## Performance
 
-| Problem                                                                                                                                                                           | Evidence                                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Every call to the standard binary pays its start-up cost. The managed binary is the UPX-packed standard build (`src/binary.ts:296`). _Fixed for the managed binary in `d545269`._ | Measured: 210 to 400 ms for `fimod --version`, against 4 to 8 ms for `fimod-fast`.                   |
-| The Shape picker appears only after the workspace mold scan and `fimod mold list` (`src/shape.ts:71`, `src/moldPicker.ts:548`). _Fixed in `0d7e072`._                             | Read in code: two fimod launches on first use, with no indicator.                                    |
-| Two or three `fimod --version` calls run at every window start-up and share no cache.                                                                                             | Read in code.                                                                                        |
-| Playground output is highlighted in one synchronous pass with no size limit (`src/playgroundView.ts:295-303`). _Fixed in `9bf589f`._                                              | Measured in Node: 0.7 s for 1.2 MB, 3.3 s for 6.3 MB, 31 s for 25 MB. The panel is frozen meanwhile. |
-| Every edit sends the whole input text back to the panel (`src/playgroundPanel.ts:322-326`).                                                                                       | Read in code: negligible for kilobytes, heavy for megabytes.                                         |
-| The stderr buffer of live mode grows for the whole session (`src/playgroundWatch.ts:173-181`).                                                                                    | Read in code.                                                                                        |
-| Shape output is capped at 24 MB while input goes through stdin up to 20 MB (`src/fimod.ts:163`, `src/shape.ts:17`).                                                               | Read in code: a compact 15 MB JSON, re-indented, can exceed the cap.                                 |
-| Workspace Molds reads up to 500 `.py` files and rescans on every Python file change (`src/localMoldsTree.ts:207`). Molds beyond the first 500 files are not listed.               | Read in code.                                                                                        |
+| Problem                                                                                                                                                                                   | Evidence                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Every call to the standard binary pays its start-up cost. The managed binary is the UPX-packed standard build (`src/binary.ts:296`). _Fixed for the managed binary in `d545269`._         | Measured: 210 to 400 ms for `fimod --version`, against 4 to 8 ms for `fimod-fast`.                   |
+| The Shape picker appears only after the workspace mold scan and `fimod mold list` (`src/shape.ts:71`, `src/moldPicker.ts:548`). _Fixed in `0d7e072`._                                     | Read in code: two fimod launches on first use, with no indicator.                                    |
+| Two or three `fimod --version` calls run at every window start-up and share no cache.                                                                                                     | Read in code.                                                                                        |
+| Playground output is highlighted in one synchronous pass with no size limit (`src/playgroundView.ts:295-303`). _Fixed in `9bf589f`._                                                      | Measured in Node: 0.7 s for 1.2 MB, 3.3 s for 6.3 MB, 31 s for 25 MB. The panel is frozen meanwhile. |
+| Every edit sends the whole input text back to the panel (`src/playgroundPanel.ts:322-326`). _Fixed in `c6003b2`._                                                                         | Read in code: negligible for kilobytes, heavy for megabytes.                                         |
+| The stderr buffer of live mode grows for the whole session (`src/playgroundWatch.ts:173-181`). _Fixed in `c6003b2`._                                                                      | Read in code.                                                                                        |
+| Shape output is capped at 24 MB while input goes through stdin up to 20 MB (`src/fimod.ts:163`, `src/shape.ts:17`). _Fixed in `49f248e`._                                                 | Read in code: a compact 15 MB JSON, re-indented, can exceed the cap.                                 |
+| Workspace Molds reads up to 500 `.py` files and rescans on every Python file change (`src/localMoldsTree.ts:207`). Molds beyond the first 500 files are not listed. _Fixed in `ce600e0`._ | Read in code.                                                                                        |
 
 No race was found in the Playground runs or in live mode, and HTTP downloads are bounded in size and duration.
 
